@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Mapping
+from typing import Dict, List, Mapping, Tuple
 
+import numpy as np
 import pandas as pd
+from scipy import stats
+
+from .fitness import classify_fitness_trend
 
 LOGGER = logging.getLogger(__name__)
+TREND_CLASS_ORDER: Tuple[str, ...] = ("HML", "HLM", "MHL", "MLH", "LMH", "LHM")
+MONOTONE_TRENDS = frozenset(("HML", "LMH"))
 
 
 @dataclass(frozen=True)
@@ -109,4 +115,92 @@ def apply_filter_cascade(
     )
 
 
-__all__ = ["FilterResult", "apply_filter_cascade"]
+def _chi_square(contingency: pd.DataFrame) -> Tuple[float, float]:
+    nonempty = contingency.loc[
+        contingency.sum(axis=1).gt(0), contingency.sum(axis=0).gt(0)
+    ]
+    if nonempty.shape[0] < 2 or nonempty.shape[1] < 2:
+        return np.nan, np.nan
+    statistic, p_value, _, _ = stats.chi2_contingency(nonempty)
+    return float(statistic), float(p_value)
+
+
+def noise_filter_trend_composition(
+    frame: pd.DataFrame,
+    *,
+    round_id: str,
+    noise_cutoff: float,
+    significance_level: float = 0.01,
+) -> pd.DataFrame:
+    """Compare six-class sort trends above and below a fitness-std cutoff."""
+
+    analytical = frame.loc[frame["fitness_estimable"]].copy()
+    analytical["filter_group"] = np.where(
+        analytical["fitness_std"].lt(noise_cutoff), "retained", "removed"
+    )
+    analytical["trend_class"] = analytical[
+        ["fitness_sort1", "fitness_sort2", "fitness_sort3"]
+    ].apply(
+        lambda row: classify_fitness_trend(row.to_numpy(dtype=float)), axis=1
+    )
+    analytical["is_non_monotone"] = ~analytical["trend_class"].isin(MONOTONE_TRENDS)
+
+    six_class = pd.crosstab(
+        analytical["filter_group"], analytical["trend_class"]
+    ).reindex(index=("retained", "removed"), columns=TREND_CLASS_ORDER, fill_value=0)
+    trend_statistic, trend_p_value = _chi_square(six_class)
+    monotonicity = pd.crosstab(
+        analytical["filter_group"], analytical["is_non_monotone"]
+    ).reindex(index=("retained", "removed"), columns=(False, True), fill_value=0)
+    non_monotone_statistic, non_monotone_p_value = _chi_square(monotonicity)
+    group_totals = six_class.sum(axis=1)
+    retained_non_monotone = (
+        monotonicity.loc["retained", True] / group_totals.loc["retained"]
+        if group_totals.loc["retained"]
+        else np.nan
+    )
+    removed_non_monotone = (
+        monotonicity.loc["removed", True] / group_totals.loc["removed"]
+        if group_totals.loc["removed"]
+        else np.nan
+    )
+    enriched = bool(
+        np.isfinite(non_monotone_p_value)
+        and non_monotone_p_value < significance_level
+        and removed_non_monotone > retained_non_monotone
+    )
+
+    rows: List[Dict[str, object]] = []
+    for filter_group in ("retained", "removed"):
+        for trend_class in TREND_CLASS_ORDER:
+            count = int(six_class.loc[filter_group, trend_class])
+            group_total = int(group_totals.loc[filter_group])
+            rows.append(
+                {
+                    "round": round_id,
+                    "filter_group": filter_group,
+                    "trend_class": trend_class,
+                    "count": count,
+                    "proportion": count / group_total if group_total else np.nan,
+                    "group_total": group_total,
+                    "is_non_monotone": trend_class not in MONOTONE_TRENDS,
+                    "six_class_chi_square": trend_statistic,
+                    "six_class_p_value": trend_p_value,
+                    "non_monotone_chi_square": non_monotone_statistic,
+                    "non_monotone_p_value": non_monotone_p_value,
+                    "retained_non_monotone_proportion": retained_non_monotone,
+                    "removed_non_monotone_proportion": removed_non_monotone,
+                    "non_monotone_enriched_among_removed": enriched,
+                    "decision": "discarding_signal" if enriched else "keep_filter",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+__all__ = [
+    "FilterResult",
+    "MONOTONE_TRENDS",
+    "TREND_CLASS_ORDER",
+    "apply_filter_cascade",
+    "noise_filter_trend_composition",
+]

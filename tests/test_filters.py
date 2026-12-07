@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from mid1.filters import apply_filter_cascade
+from mid1.filters import apply_filter_cascade, noise_filter_trend_composition
 
 
 def test_filter_cascade_counts_definedness_and_retains_non_estimable_full_length() -> None:
@@ -48,3 +48,34 @@ def test_retention_requires_read_evidence_in_at_least_one_sort() -> None:
     result = apply_filter_cascade(frame, round_id="r1", raw_rows=2)
     assert len(result.unfiltered) == 1
     assert len(result.filtered) == 1
+
+
+def test_noise_trend_composition_detects_non_monotone_enrichment() -> None:
+    retained = pd.DataFrame(
+        {
+            "fitness_estimable": [True] * 100,
+            "fitness_std": [0.1] * 100,
+            "fitness_sort1": [2.0] * 90 + [1.0] * 10,
+            "fitness_sort2": [1.0] * 90 + [2.0] * 10,
+            "fitness_sort3": [0.0] * 100,
+        }
+    )
+    removed = pd.DataFrame(
+        {
+            "fitness_estimable": [True] * 100,
+            "fitness_std": [2.0] * 100,
+            "fitness_sort1": [2.0] * 20 + [1.0] * 80,
+            "fitness_sort2": [1.0] * 20 + [2.0] * 80,
+            "fitness_sort3": [0.0] * 100,
+        }
+    )
+    composition = noise_filter_trend_composition(
+        pd.concat([retained, removed], ignore_index=True),
+        round_id="r1",
+        noise_cutoff=1.0,
+    )
+
+    assert len(composition) == 12
+    assert composition["non_monotone_enriched_among_removed"].all()
+    assert composition["decision"].eq("discarding_signal").all()
+    assert composition["non_monotone_p_value"].max() < 0.01

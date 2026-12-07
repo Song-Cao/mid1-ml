@@ -16,7 +16,12 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from mid1.filters import FilterResult, apply_filter_cascade
+from mid1.filters import (
+    TREND_CLASS_ORDER,
+    FilterResult,
+    apply_filter_cascade,
+    noise_filter_trend_composition,
+)
 from mid1.fitness import (
     CURVE_FUNCTIONS,
     add_variant_annotations,
@@ -305,9 +310,43 @@ def _write_qc_figures(
     return tag_summary, curve_summary
 
 
+def _plot_noise_trend_composition(composition: pd.DataFrame, destination: Path) -> None:
+    figure, axes = plt.subplots(1, 3, figsize=(14, 4), sharey=True)
+    available_rounds = tuple(composition["round"].drop_duplicates())
+    for axis, round_id in zip(axes, available_rounds):
+        round_table = composition.loc[composition["round"].eq(round_id)]
+        bottom = np.zeros(2)
+        for trend_class in TREND_CLASS_ORDER:
+            values = (
+                round_table.loc[round_table["trend_class"].eq(trend_class)]
+                .set_index("filter_group")
+                .reindex(("retained", "removed"))["proportion"]
+                .to_numpy(float)
+            )
+            axis.bar(("Retained", "Removed"), values, bottom=bottom, label=trend_class)
+            bottom += values
+        p_value = float(round_table["non_monotone_p_value"].iloc[0])
+        axis.set(title=f"{round_id}; non-monotone p={p_value:.3g}", ylabel="Proportion")
+    for axis in axes[len(available_rounds) :]:
+        axis.set_visible(False)
+    axes[0].legend(title="Trend", fontsize=8)
+    figure.suptitle("Fitness-trend composition at the noise-filter threshold")
+    figure.tight_layout()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(destination, dpi=180)
+    plt.close(figure)
+
+
 def _process_round(
     round_id: str, config: Mapping[str, object]
-) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, Dict[str, object]]:
+) -> Tuple[
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    Dict[str, object],
+]:
     rounds = config["rounds"]
     round_config = rounds[round_id]
     filters = config["filters"]
@@ -354,11 +393,17 @@ def _process_round(
     tag_summary, curve_summary = _write_qc_figures(
         round_id, merged, result, PATHS.results / "figures"
     )
+    trend_composition = noise_filter_trend_composition(
+        result.stages["full_construct_length"],
+        round_id=round_id,
+        noise_cutoff=result.noise_cutoff,
+    )
     return (
         result.funnel,
         _reference_tracking(round_id, result.stages),
         tag_summary,
         curve_summary,
+        trend_composition,
         {"round_id": round_id, "path": raw_path, "row_count": merge_result.raw_rows},
     )
 
@@ -385,8 +430,17 @@ def main() -> None:
         pd.concat([output[3] for output in outputs], ignore_index=True),
         tables_root / "curve_fit_summary.csv",
     )
+    trend_composition = pd.concat([output[4] for output in outputs], ignore_index=True)
+    _write_table(
+        trend_composition,
+        tables_root / "noise_filter_trend_composition.csv",
+    )
+    _plot_noise_trend_composition(
+        trend_composition,
+        PATHS.results / "figures" / "noise_filter_trend_composition.png",
+    )
     write_preprocessing_manifest(
-        [output[4] for output in outputs],
+        [output[5] for output in outputs],
         config=config,
         destination=PATHS.processed / "manifest.json",
     )

@@ -38,6 +38,9 @@ and additivity analyses.
 8. Cross-round diagnostics use the pre-noise, full-length estimable population, which is the
    population behind the standing 48/37/1 intersection result. Deming regression uses an
    error-variance ratio of 1.0 and deterministic 2,000-draw paired bootstrap intervals.
+9. For the noise-filter signal check, HML and LMH are the monotone classes; HLM, MHL, MLH,
+   and LHM are non-monotone. The configured Q3 + IQR threshold defines removed versus
+   retained groups, and a two-by-two chi-square test supplies the decision-rule p-value.
 
 ## Deviations and limitations
 
@@ -52,10 +55,18 @@ For example, r3 top-decile combinability positions are 19, 34, 40, 50, 62, 67, 6
 95; only 19 and 50 overlap the cited combinable candidates. This is reported as a data result.
 
 The equal-variance Deming intervals are extremely wide for the small, weakly correlated
-shared sets. Both estimable intervals contain slope 1, so their slopes are not distinguishable
-from identity. This does not establish transferability: r1–r2 Spearman is 0.046, r2–r3 is
-0.368, r1–r3 has one point, and the same reference sequences have strongly round-dependent
-fitness. No alignment was attempted.
+shared sets: their widths are 92.389 and 15.683. They are labelled
+`uninformative_insufficient_power`, not as positive evidence for identity. This does not
+establish transferability: r1–r2 Spearman is 0.046, r2–r3 is 0.368, r1–r3 has one point, and
+the same reference sequences have strongly round-dependent fitness. No alignment was
+attempted.
+
+The six-class trend composition differs between retained and removed variants in every
+round (six-class chi-square p = 2.87e-5, 1.06e-5, and 6.25e-4 for r1–r3). The directional
+decision rule is not met: non-monotone trends are depleted among removed variants in r1
+(25.0% versus 55.7%, p = 7.63e-4) and r2 (3.8% versus 37.5%, p = 1.43e-6), while the small
+r3 enrichment (64.0% versus 60.2%) is not significant (p = 0.389). The noise filter therefore
+remains enabled for all rounds.
 
 ## Acceptance results
 
@@ -63,6 +74,7 @@ fitness. No alignment was attempted.
 |---|---|
 | Review retention | r1 13,506 → 13,470; r2 51,094 → 51,041; r3 57,897 → 57,736 written rows |
 | Analytical funnels | Unchanged at 424 / 746 / 3,094 after noise filtering |
+| Noise-filter signal rule | No significant non-monotone enrichment among removed variants; filter retained |
 | Reference tolerance | Parent fitness uses `np.isclose(..., atol=1e-12)`, not float equality |
 | Trajectory | Exact section-2a transitions and cumulative sets, including position-6 revisit and position-43 full reversion |
 | Motif epistasis | Three 760-row (95 × 8) long-form matrices written |
@@ -86,7 +98,8 @@ baseline but is not supported as a general description of r1.
 
 Noise filtering changes substitution coverage only modestly: 347→328 observed substitutions
 in r1, 146→145 in r2, and 420→418 in r3. Its effect is more visible in variant counts than in
-the set of sampled substitutions.
+the set of sampled substitutions. The trend-composition test also does not meet the specified
+criterion for discarding stringency-dependent signal, so the inherited hard gate is retained.
 
 Within-round sort agreement is consistently positive and substantially stronger than
 cross-round agreement. This supports the mean-over-sorts target within a round while leaving
