@@ -4,6 +4,7 @@ import pytest
 
 from mid1.numbering import reference_sequence
 from mid1.schema import (
+    AGGREGATE_FITNESS_COLUMNS,
     CANONICAL_COLUMNS,
     FITNESS_COLUMNS,
     SchemaValidationError,
@@ -42,6 +43,42 @@ def test_validate_accepts_canonical_estimable_and_flagged_rows() -> None:
     validate(canonical_table())
 
 
+def test_validate_preserves_defined_per_sort_fitness_on_non_estimable_row() -> None:
+    table = canonical_table()
+    table.loc[1, "fitness_sort1"] = 1.25
+    table.loc[1, "fitness_sort2"] = -0.5
+    validate(table)
+    assert table.loc[1, "fitness_sort1"] == 1.25
+    assert table.loc[1, "fitness_sort2"] == -0.5
+    assert pd.isna(table.loc[1, "fitness_sort3"])
+    assert table.loc[1, list(AGGREGATE_FITNESS_COLUMNS)].isna().all()
+
+
+def test_validate_requires_estimability_to_match_three_defined_sorts() -> None:
+    table = canonical_table()
+    table.loc[1, ["fitness_sort1", "fitness_sort2", "fitness_sort3"]] = [1.0, 2.0, 3.0]
+    with pytest.raises(SchemaValidationError, match="exactly when all three"):
+        validate(table)
+
+
+@pytest.mark.parametrize(
+    "invalid_sequence",
+    [
+        lambda sequence: sequence[:20] + "*" + sequence[21:],
+        lambda sequence: "AAAA" + sequence[4:],
+        lambda sequence: sequence[:-1] + "A",
+        lambda sequence: sequence[:-2] + "**",
+    ],
+)
+def test_validate_requires_full_construct_with_one_terminal_stop(
+    invalid_sequence,
+) -> None:
+    table = canonical_table()
+    table.loc[1, "seq"] = invalid_sequence(table.loc[1, "seq"])
+    with pytest.raises(SchemaValidationError, match="99 residues beginning MAGS"):
+        validate(table)
+
+
 @pytest.mark.parametrize(
     ("column", "value", "message"),
     [
@@ -65,6 +102,14 @@ def test_validate_rejects_fitness_on_non_estimable_row() -> None:
         validate(table)
 
 
+def test_validate_rejects_unsorted_mutation_string() -> None:
+    table = canonical_table()
+    table.loc[1, "mutations"] = "F91C,E6Q"
+    table.loc[1, "nham"] = 2
+    with pytest.raises(SchemaValidationError, match="position-sorted"):
+        validate(table)
+
+
 def test_validate_rejects_wild_type_flag_disagreement() -> None:
     table = canonical_table()
     table.loc[1, "wt"] = True
@@ -72,10 +117,10 @@ def test_validate_rejects_wild_type_flag_disagreement() -> None:
         validate(table)
 
 
-def test_validate_rejects_nan_on_estimable_row() -> None:
+def test_validate_rejects_nan_aggregate_on_estimable_row() -> None:
     table = canonical_table()
-    table.loc[0, "fitness_sort2"] = np.nan
-    with pytest.raises(SchemaValidationError, match="estimable rows"):
+    table.loc[0, "fitness_average"] = np.nan
+    with pytest.raises(SchemaValidationError, match="aggregate fitness"):
         validate(table)
 
 
@@ -120,6 +165,18 @@ def test_adapt_space_separated_schema_and_set_round() -> None:
     normalized = adapt_legacy(legacy, round_id="r2")
     assert normalized["round_id"].tolist() == ["r2", "r2"]
     assert normalized.loc[1, list(FITNESS_COLUMNS)].isna().all()
+
+
+def test_adapt_legacy_sorts_mutations_by_position_and_keeps_partial_sorts() -> None:
+    legacy = canonical_table().drop(columns="fitness_estimable")
+    legacy.loc[1, "mutations"] = "F91C,E6Q"
+    legacy.loc[1, "nham"] = 2
+    legacy.loc[1, ["fitness_sort1", "fitness_sort2"]] = [1.25, -0.5]
+    normalized = adapt_legacy(legacy)
+    assert normalized.loc[1, "mutations"] == "E6Q,F91C"
+    assert not normalized.loc[1, "fitness_estimable"]
+    assert normalized.loc[1, "fitness_sort1"] == 1.25
+    assert normalized.loc[1, "fitness_sort2"] == -0.5
 
 
 def test_adapter_rejects_conflicting_aliases() -> None:
