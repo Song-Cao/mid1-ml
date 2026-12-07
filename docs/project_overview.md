@@ -131,6 +131,24 @@ not the pair count. Pair construction expands 3094 round-3 variants into roughly
 pairs, but those pairs carry only 3094 independent measurements. Uncertainty must therefore
 be estimated by bootstrapping over variants, never over pairs.
 
+## 4a. Provenance of prior results
+
+The 2025-07-31 group meeting deck mixes work by several people. **A slide carrying a
+photograph of a person attributes that slide's results to that person**, who may have used
+different methods, different filtering or a different schema version.
+
+Photographs appear on slides **2, 3, 10, 11 and 21**. Slides 10 and 11 are the "Downstream
+analysis & rational engineering" pair, which is the source of the motif and combinability
+claims later summarised as text on slide 33.
+
+The rule for this repository: **where a result of ours disagrees with a photo-attributed
+slide, ours stands.** This is not a conflict to reconcile and not evidence that either is
+wrong — the methods differ. Record the discrepancy, cite our own table, and move on. Do not
+tune an analysis to reproduce a photo-attributed figure, and do not cite one as validation.
+
+Slides without a photograph are this project's own prior work and may be reused directly,
+subject to the regeneration list in section 7.
+
 ## 5. Cross-round comparability
 
 Fitness is not transferable across rounds, and the naive remedy does not work. Measured on
@@ -147,11 +165,25 @@ No single monotone transform reconciles these. The round-specific sort threshold
 round's fitness a different censored functional of activity, so cross-round alignment is an
 open question in its own right, not a preprocessing step. Treat it as such.
 
-Cross-**sort** consistency, by contrast, is encouraging. Within a round, fitness estimates
-from the three stringency sorts correlate well, which is what justifies treating their mean
-as a usable target and their dispersion as a noise estimate. The existing correlation plots
-support this and are reusable. State the two findings together: the multi-sort fitness is
-internally coherent within a round, and incomparable between rounds.
+Cross-**sort** consistency, by contrast, is usable but weaker than first assumed, and the
+pattern matters. Measured Spearman correlations between sorts (step 01c):
+
+| | sorts 1–2 | sorts 2–3 | sorts 1–3 |
+|---|---|---|---|
+| r1 | 0.786 | 0.826 | 0.663 |
+| r2 | 0.841 | 0.773 | 0.670 |
+| r3 | 0.633 | 0.703 | 0.506 |
+
+Adjacent sorts agree well, the extremes agree moderately, and r3 — the largest round, and the
+one the models are trained on — is weakest throughout. This is the signature of a **stringency
+gradient rather than replicate measurements**. The mean over sorts remains a reasonable
+summary, but the three values are not exchangeable, and `fitness_std` therefore measures both
+measurement noise and genuine stringency-dependent behaviour. A variant that performs well at
+low stringency and poorly at high stringency carries a large dispersion for biological
+reasons, and the noise filter removes it. See `docs/reports/01c_statistics_review.md`.
+
+State the two findings together: multi-sort fitness is internally coherent within a round
+along a stringency gradient, and incomparable between rounds.
 
 What is already reference-invariant: the **pairwise** label `m₂ − m₁` formed within a round
 cancels the parent term exactly. Cross-round comparability therefore affects the absolute

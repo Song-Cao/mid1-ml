@@ -64,7 +64,9 @@ def _plot_shared(
             axis.plot([identity_low, identity_high], [identity_low, identity_high], "k--", label="Identity")
             title = (
                 f"n={len(pair)}, slope={summary['deming_slope']:.2f}\n"
-                f"95% CI [{summary['deming_slope_ci_low']:.2f}, {summary['deming_slope_ci_high']:.2f}]"
+                f"95% CI [{summary['deming_slope_ci_low']:.2f}, "
+                f"{summary['deming_slope_ci_high']:.2f}]; "
+                f"width={summary['ci_width']:.2f}\ninsufficient power"
             )
             axis.legend(fontsize=8)
         else:

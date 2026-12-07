@@ -2,7 +2,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mid1.cross_round import deming_regression, shared_variant_table
+from mid1.cross_round import (
+    deming_regression,
+    pairwise_cross_round_diagnostics,
+    shared_variant_table,
+)
 
 
 def test_deming_regression_recovers_exact_affine_line() -> None:
@@ -26,3 +30,28 @@ def test_shared_variant_table_requires_two_estimable_rounds() -> None:
     shared = shared_variant_table(frames)
     assert shared["seq"].tolist() == ["b"]
     assert shared.loc[0, "rounds_present"] == "r1,r2"
+
+
+def test_pairwise_diagnostics_describe_wide_intervals_as_uninformative() -> None:
+    shared = pd.DataFrame(
+        {
+            "fitness_average_r1": [0.0, 1.0, 2.0, 3.0],
+            "fitness_average_r2": [0.0, 0.05, 0.1, 0.15],
+            "fitness_average_r3": [np.nan, np.nan, np.nan, np.nan],
+        }
+    )
+    diagnostics = pairwise_cross_round_diagnostics(
+        shared,
+        bootstrap_iterations=50,
+        confidence_level=0.95,
+        error_variance_ratio=1.0,
+        seed=42,
+    )
+
+    assert "identity_slope_in_ci" not in diagnostics.columns
+    assert "identity_comparison" not in diagnostics.columns
+    assert "ci_width" in diagnostics.columns
+    assert (
+        diagnostics.loc[0, "scale_relationship_assessment"]
+        == "uninformative_insufficient_power"
+    )

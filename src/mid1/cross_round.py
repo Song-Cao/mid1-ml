@@ -133,6 +133,11 @@ def pairwise_cross_round_diagnostics(
             confidence_level=confidence_level,
             seed=seed + pair_index,
         )
+        ci_width = (
+            slope_high - slope_low
+            if np.isfinite(slope_low) and np.isfinite(slope_high)
+            else np.nan
+        )
         rows.append(
             {
                 "round_left": left,
@@ -144,19 +149,11 @@ def pairwise_cross_round_diagnostics(
                 "deming_slope": slope,
                 "deming_slope_ci_low": slope_low,
                 "deming_slope_ci_high": slope_high,
-                "identity_slope_in_ci": (
-                    bool(slope_low <= 1 <= slope_high)
-                    if np.isfinite(slope_low) and np.isfinite(slope_high)
-                    else pd.NA
-                ),
-                "identity_comparison": (
-                    "not_distinguishable_from_identity"
-                    if np.isfinite(slope_low) and slope_low <= 1 <= slope_high
-                    else (
-                        "distinguishable_from_identity"
-                        if np.isfinite(slope_low)
-                        else "not_estimable"
-                    )
+                "ci_width": ci_width,
+                "scale_relationship_assessment": (
+                    "uninformative_insufficient_power"
+                    if np.isfinite(ci_width)
+                    else "not_estimable"
                 ),
                 "status": "ok" if len(pair) >= 3 else "insufficient_shared_variants",
                 "error_variance_ratio": error_variance_ratio,
