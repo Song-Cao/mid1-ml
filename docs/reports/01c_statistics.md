@@ -1,0 +1,94 @@
+# Report 01c — Variant statistics, provenance, and cross-round diagnostics
+
+## Scope
+
+Implemented the two preprocessing review fixes followed by sections 3, 4, and 5 of
+`docs/plans/01_data_contract_and_preprocessing.md` in four ordered commits. The work covers
+read-supported retention, canonical combinability and epistasis, trajectory and top-variant
+analysis, mutational coverage, mutation-order distributions, the additive baseline, raw-file
+provenance, and diagnostic evidence for cross-round incomparability. No alignment method was
+implemented.
+
+Every mature-numbered statistical output states and applies the same convention:
+`fitness_estimable=True; tag_substitutions=0; mature positions 1..95`. Tag mutants remain in
+the canonical model data but are excluded from positional, epistasis, coverage, trajectory,
+and additivity analyses.
+
+## Implementation decisions
+
+1. The retained canonical predicate requires a full construct and at least one read across
+   sorts 1–3. Fitness-inestimable records with such evidence remain flagged; variants with no
+   selected-sort evidence are omitted. The funnel now ends with `retained_canonical`.
+2. Validation is 15%, carved from the former 75% training allocation; the inherited 25% test
+   holdout is preserved, giving 60/15/25.
+3. Positional combinability is the fraction of additive-estimable higher-order participations
+   that meet both inherited conditions. Counts of all participations, additive-estimable
+   participations, and combinable participations are retained beside it.
+4. The coverage CSV has 95 rows and 19 ordered non-parent alternatives per position. The
+   `alternate_residues` column records the position-specific residue ordering, while cell
+   values are observed variant counts and coverage uses nonzero cells.
+5. Additivity is reported only where every constituent single mutant exists in that round.
+   Missing constituents are named per variant, and strata with fewer than three complete
+   variants emit an explicit status with null regression values.
+6. The eight motif columns are the seven final MID1sc13 states plus transient Q43R. Presence
+   is identified from the actual mature residue state, while additive constituents retain
+   the round-parent mutation convention.
+7. Raw provenance uses SHA-256 over first 1 MiB, last 1 MiB, and decimal byte length. This
+   detects silent large-file replacement without full hashing 652–859 MB inputs.
+8. Cross-round diagnostics use the pre-noise, full-length estimable population, which is the
+   population behind the standing 48/37/1 intersection result. Deming regression uses an
+   error-variance ratio of 1.0 and deterministic 2,000-draw paired bootstrap intervals.
+
+## Deviations and limitations
+
+No threshold or scientific definition was tuned to reproduce a desired conclusion. Round 2,
+not round 1, has the sparsest single-mutant evidence: 47 singles at 40 positions, compared
+with 316 at all 95 positions in r1 and 166 at 85 positions in r3. Consequently, only
+456/669 r2 multi-mutants have complete additive expectations. Unsupported values remain
+null rather than being imputed.
+
+The requested top-position analysis does not reproduce the slide candidate sets wholesale.
+For example, r3 top-decile combinability positions are 19, 34, 40, 50, 62, 67, 69, 94, and
+95; only 19 and 50 overlap the cited combinable candidates. This is reported as a data result.
+
+The equal-variance Deming intervals are extremely wide for the small, weakly correlated
+shared sets. Both estimable intervals contain slope 1, so their slopes are not distinguishable
+from identity. This does not establish transferability: r1–r2 Spearman is 0.046, r2–r3 is
+0.368, r1–r3 has one point, and the same reference sequences have strongly round-dependent
+fitness. No alignment was attempted.
+
+## Acceptance results
+
+| Check | Actual result |
+|---|---|
+| Review retention | r1 13,506 → 13,470; r2 51,094 → 51,041; r3 57,897 → 57,736 written rows |
+| Analytical funnels | Unchanged at 424 / 746 / 3,094 after noise filtering |
+| Reference tolerance | Parent fitness uses `np.isclose(..., atol=1e-12)`, not float equality |
+| Trajectory | Exact section-2a transitions and cumulative sets, including position-6 revisit and position-43 full reversion |
+| Motif epistasis | Three 760-row (95 × 8) long-form matrices written |
+| Single-mutant support | r1 316 at 95 positions; r2 47 at 40; r3 166 at 85 |
+| Complete additive multi-mutants | r1 78/97; r2 456/669; r3 1,891/2,859 |
+| Unsupported strata | r1 `nham=5` and r3 `nham=7` explicitly marked `insufficient_complete_variants` |
+| Post-noise substitution coverage | r1 328/1,805 (18.17%); r2 145/1,805 (8.03%); r3 418/1,805 (23.16%) |
+| Cross-round shared sets | r1–r2 48 (Spearman 0.046); r2–r3 37 (0.368); r1–r3 1 (not estimable) |
+| Cross-sort consistency | All 18 Pearson/Spearman coefficients and deterministic bootstrap intervals written; Spearman range 0.506–0.841 |
+| Provenance | Three raw fingerprints written with sizes 652,001,924 / 859,359,768 / 778,022,638 bytes and row counts 1,306,636 / 1,721,640 / 1,556,801 |
+| Determinism | Rerunning `statistics.py --all` and `cross_round_diagnostics.py` left SHA-1 hashes of every results CSV byte-identical |
+| Tests | 58 passed |
+| Data staging | No raw or processed data file staged; committed outputs are manuscript tables and figures only |
+
+## Main quantitative observations
+
+Overall additive fits differ sharply by round. For all complete multi-mutants, r1 has slope
+−0.078, R² 0.007, and Spearman −0.008; r2 has slope 0.488, R² 0.248, and Spearman 0.477;
+r3 has slope 0.642, R² 0.404, and Spearman 0.667. Additivity is therefore a meaningful r3
+baseline but is not supported as a general description of r1.
+
+Noise filtering changes substitution coverage only modestly: 347→328 observed substitutions
+in r1, 146→145 in r2, and 420→418 in r3. Its effect is more visible in variant counts than in
+the set of sampled substitutions.
+
+Within-round sort agreement is consistently positive and substantially stronger than
+cross-round agreement. This supports the mean-over-sorts target within a round while leaving
+the round-specific scales incomparable, exactly the distinction section 5 was designed to
+test.
