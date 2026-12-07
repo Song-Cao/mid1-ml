@@ -6,7 +6,6 @@ build-backend = "setuptools.build_meta"
 name = "mid1-ml"
 version = "0.1.0"
 description = "Sequence-to-fitness modelling for MID1sc13 directed evolution"
-readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
   "numpy>=1.23",
@@ -34,4 +33,3 @@ source = ["mid1"]
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-

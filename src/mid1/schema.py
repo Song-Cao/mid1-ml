@@ -153,6 +153,12 @@ def validate(df: pd.DataFrame) -> None:
         raise SchemaValidationError(
             f"nham must be in 0..95; invalid rows: {_row_labels(df, invalid_nham)}"
         )
+    invalid_wt = df["wt"] != df["nham"].eq(0)
+    if invalid_wt.any():
+        raise SchemaValidationError(
+            "wt must be true exactly when nham is zero; invalid rows: "
+            f"{_row_labels(df, invalid_wt)}"
+        )
 
     mutation_counts = df["mutations"].map(_mutation_count)
     malformed_mutations = mutation_counts < 0
@@ -170,7 +176,9 @@ def validate(df: pd.DataFrame) -> None:
 
     numeric_fitness = df.loc[:, FITNESS_COLUMNS].to_numpy(dtype=float)
     if np.isinf(numeric_fitness).any():
-        raise SchemaValidationError("fitness columns may contain finite values or NaN, not infinity")
+        raise SchemaValidationError(
+            "fitness columns may contain finite values or NaN, not infinity"
+        )
     non_estimable = ~df["fitness_estimable"]
     invalid_non_estimable = non_estimable & df.loc[:, FITNESS_COLUMNS].notna().any(axis=1)
     if invalid_non_estimable.any():
@@ -276,7 +284,12 @@ def _coerce_boolean(series: pd.Series, column: str) -> pd.Series:
 def _is_canonical_sequence(value: object) -> bool:
     if not isinstance(value, str) or len(value) != 100:
         return False
-    return value.startswith("MAGS") and value.endswith("*") and value[:-1].isalpha()
+    amino_acids = frozenset("ACDEFGHIKLMNPQRSTVWY")
+    return (
+        value.startswith("MAGS")
+        and value.endswith("*")
+        and set(value[:-1]).issubset(amino_acids)
+    )
 
 
 def _mutation_count(value: object) -> int:
@@ -287,6 +300,8 @@ def _mutation_count(value: object) -> int:
     if _MUTATION_SET_PATTERN.fullmatch(value) is None:
         return -1
     parts = value.split(",")
+    if any(part[0] == part[-1] for part in parts):
+        return -1
     positions = [int(re.search(r"\d+", part).group()) for part in parts]  # type: ignore[union-attr]
     return len(parts) if len(positions) == len(set(positions)) else -1
 

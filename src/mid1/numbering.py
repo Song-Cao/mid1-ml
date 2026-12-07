@@ -135,7 +135,9 @@ def reference_sequence(
         mature_sequence = REFERENCE_SEQUENCES[reference_name]
     except KeyError as error:
         choices = ", ".join(REFERENCE_SEQUENCES)
-        raise KeyError(f"Unknown reference {reference_name!r}; expected one of {choices}") from error
+        raise KeyError(
+            f"Unknown reference {reference_name!r}; expected one of {choices}"
+        ) from error
     sequence = f"{CONSTRUCT_TAG}{mature_sequence}" if construct else mature_sequence
     return f"{sequence}*" if stop else sequence
 
