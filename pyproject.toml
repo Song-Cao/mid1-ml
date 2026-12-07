@@ -8,9 +8,11 @@ version = "0.1.0"
 description = "Sequence-to-fitness modelling for MID1sc13 directed evolution"
 requires-python = ">=3.9"
 dependencies = [
+  "matplotlib>=3.6",
   "numpy>=1.23",
   "pandas>=1.5",
   "PyYAML>=6.0",
+  "scipy>=1.9",
 ]
 
 [project.optional-dependencies]

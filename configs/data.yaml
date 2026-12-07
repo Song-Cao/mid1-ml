@@ -7,10 +7,28 @@ sequence:
   table_sequence_length: 100
 
 filters:
+  minimum_input_count: 5
+  minimum_sort_count: 1
   full_construct_length: 100
   noise_iqr_coefficient: 1.0
+
+preprocessing:
+  chunk_size: 50000
+
+rounds:
+  r1:
+    reference: "MID1sc10"
+    winner: "MID1sc11"
+    raw_summary: "Mid1_r1_deep_dimsum_summary.csv"
+  r2:
+    reference: "MID1sc11"
+    winner: "MID1sc12"
+    raw_summary: "Mid1_r2_deep_dimsum_summary.csv"
+  r3:
+    reference: "MID1sc12"
+    winner: "MID1sc13"
+    raw_summary: "Mid1_r3_deep_dimsum_summary.csv"
 
 split:
   train_fraction: 0.75
   test_fraction: 0.25
-

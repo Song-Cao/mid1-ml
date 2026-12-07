@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mid1.numbering import reference_sequence
+from mid1.numbering import apply_mutations, reference_sequence
 from mid1.schema import (
     AGGREGATE_FITNESS_COLUMNS,
     CANONICAL_COLUMNS,
@@ -14,11 +14,13 @@ from mid1.schema import (
 
 
 def canonical_table() -> pd.DataFrame:
+    reference = reference_sequence("MID1sc12", construct=True, stop=True)
+    variant = apply_mutations(reference[:-1], "E6Q") + "*"
     return pd.DataFrame(
         {
             "seq": [
-                reference_sequence("MID1sc13", construct=True, stop=True),
-                reference_sequence("MID1sc13", construct=True, stop=True),
+                reference,
+                variant,
             ],
             "wt": [True, False],
             "count_input": [100, 0],
@@ -34,6 +36,7 @@ def canonical_table() -> pd.DataFrame:
             "fitness_std": [0.0, np.nan],
             "round_id": ["r3", "r3"],
             "fitness_estimable": [True, False],
+            "tag_substitutions": [0, 0],
         },
         columns=CANONICAL_COLUMNS,
     )
@@ -65,7 +68,6 @@ def test_validate_requires_estimability_to_match_three_defined_sorts() -> None:
     "invalid_sequence",
     [
         lambda sequence: sequence[:20] + "*" + sequence[21:],
-        lambda sequence: "AAAA" + sequence[4:],
         lambda sequence: sequence[:-1] + "A",
         lambda sequence: sequence[:-2] + "**",
     ],
@@ -75,7 +77,22 @@ def test_validate_requires_full_construct_with_one_terminal_stop(
 ) -> None:
     table = canonical_table()
     table.loc[1, "seq"] = invalid_sequence(table.loc[1, "seq"])
-    with pytest.raises(SchemaValidationError, match="99 residues beginning MAGS"):
+    with pytest.raises(SchemaValidationError, match="99 standard residues"):
+        validate(table)
+
+
+def test_validate_accepts_and_flags_tag_mutant_without_mature_mutation() -> None:
+    table = canonical_table().iloc[[0]].copy()
+    table.loc[table.index[0], "seq"] = "PAGS" + table.iloc[0]["seq"][4:]
+    table.loc[table.index[0], "tag_substitutions"] = 1
+    table.loc[table.index[0], "wt"] = False
+    validate(table)
+
+
+def test_validate_requires_tag_count_to_match_sequence() -> None:
+    table = canonical_table()
+    table.loc[1, "seq"] = "MAVS" + table.loc[1, "seq"][4:]
+    with pytest.raises(SchemaValidationError, match="differences from MAGS"):
         validate(table)
 
 
@@ -104,6 +121,9 @@ def test_validate_rejects_fitness_on_non_estimable_row() -> None:
 
 def test_validate_rejects_unsorted_mutation_string() -> None:
     table = canonical_table()
+    table.loc[1, "seq"] = apply_mutations(
+        reference_sequence("MID1sc12", construct=True), "E6Q,F91C"
+    ) + "*"
     table.loc[1, "mutations"] = "F91C,E6Q"
     table.loc[1, "nham"] = 2
     with pytest.raises(SchemaValidationError, match="position-sorted"):
@@ -114,6 +134,23 @@ def test_validate_rejects_wild_type_flag_disagreement() -> None:
     table = canonical_table()
     table.loc[1, "wt"] = True
     with pytest.raises(SchemaValidationError, match="wt must be true"):
+        validate(table)
+
+
+def test_tag_only_variant_cannot_be_wild_type() -> None:
+    table = canonical_table().iloc[[0]].copy()
+    table.loc[table.index[0], "seq"] = "MAGP" + table.iloc[0]["seq"][4:]
+    table.loc[table.index[0], "tag_substitutions"] = 1
+    with pytest.raises(SchemaValidationError, match="wt must be true"):
+        validate(table)
+
+
+def test_wild_type_must_be_byte_identical_to_round_reference() -> None:
+    table = canonical_table().iloc[[0]].copy()
+    table.loc[table.index[0], "seq"] = reference_sequence(
+        "MID1sc13", construct=True, stop=True
+    )
+    with pytest.raises(SchemaValidationError, match="byte-identical"):
         validate(table)
 
 
@@ -131,7 +168,7 @@ def test_validate_rejects_schema_drift() -> None:
 
 
 def test_adapt_dimsum_and_replicate_legacy_names() -> None:
-    legacy = canonical_table().drop(columns="fitness_estimable").rename(
+    legacy = canonical_table().drop(columns=["fitness_estimable", "tag_substitutions"]).rename(
         columns={
             "seq": "aa_seq",
             "wt": "WT",
@@ -153,7 +190,9 @@ def test_adapt_dimsum_and_replicate_legacy_names() -> None:
 
 
 def test_adapt_space_separated_schema_and_set_round() -> None:
-    legacy = canonical_table().drop(columns=["round_id", "fitness_estimable"]).rename(
+    legacy = canonical_table().drop(
+        columns=["round_id", "fitness_estimable", "tag_substitutions"]
+    ).rename(
         columns={
             "fitness_sort1": "fitness repl1",
             "fitness_sort2": "fitness repl2",
@@ -162,13 +201,16 @@ def test_adapt_space_separated_schema_and_set_round() -> None:
             "fitness_std": "fitness std",
         }
     )
-    normalized = adapt_legacy(legacy, round_id="r2")
-    assert normalized["round_id"].tolist() == ["r2", "r2"]
+    normalized = adapt_legacy(legacy, round_id="r3")
+    assert normalized["round_id"].tolist() == ["r3", "r3"]
     assert normalized.loc[1, list(FITNESS_COLUMNS)].isna().all()
 
 
 def test_adapt_legacy_sorts_mutations_by_position_and_keeps_partial_sorts() -> None:
     legacy = canonical_table().drop(columns="fitness_estimable")
+    legacy.loc[1, "seq"] = apply_mutations(
+        reference_sequence("MID1sc12", construct=True), "E6Q,F91C"
+    ) + "*"
     legacy.loc[1, "mutations"] = "F91C,E6Q"
     legacy.loc[1, "nham"] = 2
     legacy.loc[1, ["fitness_sort1", "fitness_sort2"]] = [1.25, -0.5]
@@ -177,6 +219,13 @@ def test_adapt_legacy_sorts_mutations_by_position_and_keeps_partial_sorts() -> N
     assert not normalized.loc[1, "fitness_estimable"]
     assert normalized.loc[1, "fitness_sort1"] == 1.25
     assert normalized.loc[1, "fitness_sort2"] == -0.5
+
+
+def test_adapt_legacy_derives_tag_substitutions() -> None:
+    legacy = canonical_table().drop(columns=["fitness_estimable", "tag_substitutions"])
+    legacy.loc[1, "seq"] = "MTGS" + legacy.loc[1, "seq"][4:]
+    normalized = adapt_legacy(legacy)
+    assert normalized["tag_substitutions"].tolist() == [0, 1]
 
 
 def test_adapter_rejects_conflicting_aliases() -> None:
