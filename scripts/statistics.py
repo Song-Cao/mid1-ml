@@ -26,7 +26,9 @@ from mid1.variant_stats import (
     coverage_matrix,
     coverage_summary,
     motif_epistasis_matrix,
-    top_position_sets,
+    mutation_combinability_scores,
+    position_set_overlap,
+    top_variant_tables,
     trajectory_table,
 )
 
@@ -130,7 +132,6 @@ def _plot_additivity(variants: pd.DataFrame, round_id: str, figures: Path) -> No
 def _plot_set_overlap(sets: pd.DataFrame, round_id: str, figures: Path) -> None:
     columns = (
         "repeated_in_top20",
-        "winner_cumulative",
         "top_decile_mutability",
         "top_decile_combinability",
     )
@@ -234,16 +235,29 @@ def _run_round(round_id: str, config: Mapping[str, object]) -> Tuple[pd.DataFram
     _write_table(matrix, tables / f"coverage_matrix_{round_id}.csv")
     summary = coverage_summary(before, after, round_id)
     baseline = additivity_baseline(additive.variants, round_id)
-    winner_name = config["rounds"][round_id]["winner"]
-    position_sets = top_position_sets(
+    top_variants = top_variant_tables(
+        after,
+        round_id,
+        top_variant_count=int(statistics_config["top_variant_count"]),
+    )
+    mutation_scores = mutation_combinability_scores(additive.variants, round_id)
+    position_sets = position_set_overlap(
         after,
         additive.positions,
-        winner_name,
         top_variant_count=int(statistics_config["top_variant_count"]),
         top_decile_fraction=float(statistics_config["top_decile_fraction"]),
         round_id=round_id,
     )
-    _write_table(position_sets, tables / f"top_variant_position_sets_{round_id}.csv")
+    _write_table(top_variants.variants, tables / f"top_variants_{round_id}.csv")
+    _write_table(
+        top_variants.recurrent_positions,
+        tables / f"top_variant_recurrent_positions_{round_id}.csv",
+    )
+    _write_table(
+        mutation_scores,
+        tables / f"mutation_combinability_{round_id}.csv",
+    )
+    _write_table(position_sets, tables / f"position_set_overlap_{round_id}.csv")
 
     _plot_positional_scores(additive.positions, round_id, figures)
     _plot_coverage(matrix, round_id, figures)

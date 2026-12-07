@@ -12,6 +12,7 @@ from scipy import stats
 
 from .numbering import (
     MATURE_LENGTH,
+    format_mutation,
     format_mutations,
     mutation_difference,
     parse_mutation,
@@ -31,6 +32,14 @@ class AdditiveTables:
 
     variants: pd.DataFrame
     positions: pd.DataFrame
+
+
+@dataclass(frozen=True)
+class TopVariantTables:
+    """Ranked variants and recurrent mature positions among the selected leaders."""
+
+    variants: pd.DataFrame
+    recurrent_positions: pd.DataFrame
 
 
 def analytical_variants(frame: pd.DataFrame) -> pd.DataFrame:
@@ -293,6 +302,111 @@ def additivity_baseline(variants: pd.DataFrame, round_id: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def top_variant_tables(
+    frame: pd.DataFrame, round_id: str, *, top_variant_count: int
+) -> TopVariantTables:
+    """Return ranked top variants and positions recurring in more than one of them."""
+
+    top = (
+        analytical_variants(frame)
+        .sort_values(["fitness_average", "seq"], ascending=[False, True])
+        .head(top_variant_count)
+        .copy()
+    )
+    top.insert(0, "rank", np.arange(1, len(top) + 1))
+    top.insert(0, "round", round_id)
+    top["analysis_convention"] = POSITIONAL_CONVENTION
+    top = top[
+        [
+            "round",
+            "rank",
+            "seq",
+            "mutations",
+            "nham",
+            "fitness_average",
+            "fitness_std",
+            "analysis_convention",
+        ]
+    ]
+
+    participation: Dict[int, int] = {position: 0 for position in range(1, 96)}
+    mutation_states: Dict[int, Set[str]] = {position: set() for position in range(1, 96)}
+    for mutation_string in top["mutations"]:
+        for mutation in parse_mutations(mutation_string):
+            participation[mutation.position] += 1
+            mutation_states[mutation.position].add(format_mutation(mutation))
+    recurrent_rows = [
+        {
+            "round": round_id,
+            "position": position,
+            "recurrence_count": count,
+            "top_variant_count": len(top),
+            "recurrence_fraction": count / len(top) if len(top) else np.nan,
+            "mutation_states": ",".join(sorted(mutation_states[position])),
+            "analysis_convention": POSITIONAL_CONVENTION,
+        }
+        for position, count in participation.items()
+        if count > 1
+    ]
+    return TopVariantTables(
+        variants=top,
+        recurrent_positions=pd.DataFrame(recurrent_rows),
+    )
+
+
+def mutation_combinability_scores(
+    additive_variants: pd.DataFrame, round_id: str
+) -> pd.DataFrame:
+    """Rank individual mutations by higher-order combinability fraction."""
+
+    mutation_rows: Dict[str, List[pd.Series]] = {}
+    for _, row in additive_variants.iterrows():
+        for mutation in parse_mutations(row["mutations"]):
+            mutation_rows.setdefault(format_mutation(mutation), []).append(row)
+
+    rows: List[Dict[str, object]] = []
+    for mutation_text, participation in mutation_rows.items():
+        mutation = parse_mutation(mutation_text)
+        group = pd.DataFrame(participation)
+        complete = group.loc[group["combinable"].notna()]
+        n_combinable = int(complete["combinable"].astype(bool).sum())
+        rows.append(
+            {
+                "round": round_id,
+                "mutation": mutation_text,
+                "position": mutation.position,
+                "wild_type": mutation.wild_type,
+                "mutant": mutation.mutant,
+                "combinability_score": (
+                    n_combinable / len(complete) if len(complete) else np.nan
+                ),
+                "n_higher_order_variants": len(group),
+                "n_additive_estimable": len(complete),
+                "n_combinable": n_combinable,
+                "median_epistasis": complete["epistasis"].median(),
+                "analysis_convention": POSITIONAL_CONVENTION,
+            }
+        )
+    result = pd.DataFrame(rows)
+    if result.empty:
+        return result
+    result = result.sort_values(
+        [
+            "combinability_score",
+            "n_additive_estimable",
+            "n_higher_order_variants",
+            "position",
+            "mutant",
+        ],
+        ascending=[False, False, False, True, True],
+        na_position="last",
+    ).reset_index(drop=True)
+    result.insert(1, "rank", pd.Series(pd.NA, index=result.index, dtype="Int64"))
+    scored = result["combinability_score"].notna()
+    result.loc[scored, "rank"] = np.arange(1, int(scored.sum()) + 1)
+    return result
+
+
 def trajectory_table() -> pd.DataFrame:
     """Compute and assert the exact sc10-to-sc13 transition and cumulative trajectory."""
 
@@ -323,25 +437,25 @@ def trajectory_table() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def top_position_sets(
+def position_set_overlap(
     frame: pd.DataFrame,
     positional_scores: pd.DataFrame,
-    winner_name: str,
     *,
     top_variant_count: int,
     top_decile_fraction: float,
     round_id: str,
 ) -> pd.DataFrame:
-    """Compare repeated top-variant, winner, mutability and combinability positions."""
+    """Compare recurrent top-variant, top-decile mutability and combinability positions."""
 
-    analytical = analytical_variants(frame).sort_values("fitness_average", ascending=False)
+    analytical = analytical_variants(frame).sort_values(
+        ["fitness_average", "seq"], ascending=[False, True]
+    )
     top = analytical.head(top_variant_count)
     participation = {position: 0 for position in range(1, 96)}
     for mutation_string in top["mutations"]:
         for position in {mutation.position for mutation in parse_mutations(mutation_string)}:
             participation[position] += 1
     repeated = {position for position, count in participation.items() if count > 1}
-    winner = {mutation.position for mutation in mutation_difference("MID1sc10", winner_name)}
 
     def top_decile(column: str) -> Set[int]:
         available = positional_scores.dropna(subset=[column]).sort_values(column, ascending=False)
@@ -358,26 +472,57 @@ def top_position_sets(
                 "position": position,
                 "top20_participation": participation[position],
                 "repeated_in_top20": position in repeated,
-                "winner_cumulative": position in winner,
                 "top_decile_mutability": position in mutability,
                 "top_decile_combinability": position in combinability,
-                "in_any_set": position in repeated | winner | mutability | combinability,
+                "n_sets": sum(
+                    (
+                        position in repeated,
+                        position in mutability,
+                        position in combinability,
+                    )
+                ),
+                "in_any_set": position in repeated | mutability | combinability,
                 "analysis_convention": POSITIONAL_CONVENTION,
             }
         )
     return pd.DataFrame(rows)
 
 
+def top_position_sets(
+    frame: pd.DataFrame,
+    positional_scores: pd.DataFrame,
+    winner_name: str,
+    *,
+    top_variant_count: int,
+    top_decile_fraction: float,
+    round_id: str,
+) -> pd.DataFrame:
+    """Compatibility wrapper for the first-party three-set position overlap."""
+
+    del winner_name
+    return position_set_overlap(
+        frame,
+        positional_scores,
+        top_variant_count=top_variant_count,
+        top_decile_fraction=top_decile_fraction,
+        round_id=round_id,
+    )
+
+
 __all__ = [
     "AMINO_ACIDS",
     "POSITIONAL_CONVENTION",
     "AdditiveTables",
+    "TopVariantTables",
     "additive_variant_tables",
     "additivity_baseline",
     "analytical_variants",
     "coverage_matrix",
     "coverage_summary",
     "motif_epistasis_matrix",
+    "mutation_combinability_scores",
+    "position_set_overlap",
+    "top_variant_tables",
     "top_position_sets",
     "trajectory_table",
 ]

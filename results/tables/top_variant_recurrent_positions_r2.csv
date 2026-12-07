@@ -1,0 +1,10 @@
+round,position,recurrence_count,top_variant_count,recurrence_fraction,mutation_states,analysis_convention
+r2,1,2,20,0.1,G1D,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,6,15,20,0.75,"K6E,K6Q",fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,14,3,20,0.15,F14S,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,29,3,20,0.15,T29A,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,32,10,20,0.5,"Q32K,Q32R",fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,43,5,20,0.25,Q43R,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,80,9,20,0.45,S80T,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,82,12,20,0.6,"K82N,K82S",fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,94,6,20,0.3,S94P,fitness_estimable=True; tag_substitutions=0; mature positions 1..95

@@ -5,6 +5,9 @@ import pytest
 from mid1.variant_stats import (
     additive_variant_tables,
     motif_epistasis_matrix,
+    mutation_combinability_scores,
+    position_set_overlap,
+    top_variant_tables,
     trajectory_table,
 )
 
@@ -58,3 +61,39 @@ def test_trajectory_exactly_reproduces_transition_and_cumulative_sets() -> None:
         "Q32K,R43Q,Q44L,S80T",
         "G1D,Q6E,Q32K,Q44L,Y59N,S80T,N82K",
     ]
+
+
+def test_top_variants_and_recurrent_positions_use_mature_mutations() -> None:
+    tables = top_variant_tables(_frame(), "r1", top_variant_count=3)
+
+    assert tables.variants["rank"].tolist() == [1, 2, 3]
+    assert tables.variants["mutations"].tolist() == ["A1D,A2E", "A2E", "A1D"]
+    assert tables.recurrent_positions["position"].tolist() == [1, 2]
+    assert tables.recurrent_positions["recurrence_count"].tolist() == [2, 2]
+
+
+def test_mutation_combinability_is_ranked_with_support_counts() -> None:
+    additive = additive_variant_tables(_frame(), "r1")
+    scores = mutation_combinability_scores(additive.variants, "r1")
+
+    assert scores["mutation"].tolist() == ["A1D", "A2E"]
+    assert scores["rank"].tolist() == [1, 2]
+    assert scores["combinability_score"].tolist() == [1.0, 1.0]
+    assert scores["n_additive_estimable"].tolist() == [1, 1]
+
+
+def test_position_overlap_contains_only_first_party_sets() -> None:
+    positional = additive_variant_tables(_frame(), "r1").positions
+    overlap = position_set_overlap(
+        _frame(),
+        positional,
+        top_variant_count=3,
+        top_decile_fraction=0.1,
+        round_id="r1",
+    )
+
+    assert "winner_cumulative" not in overlap.columns
+    assert overlap.loc[overlap["position"].eq(1), "repeated_in_top20"].item()
+    assert overlap["analysis_convention"].eq(
+        "fitness_estimable=True; tag_substitutions=0; mature positions 1..95"
+    ).all()
