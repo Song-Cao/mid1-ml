@@ -27,6 +27,7 @@ from mid1.fitness import (
     merge_raw_variants,
 )
 from mid1.numbering import REFERENCE_SEQUENCES, reference_sequence
+from mid1.provenance import write_preprocessing_manifest
 from mid1.schema import CANONICAL_COLUMNS, validate
 from mid1.utils import PATHS, load_config
 
@@ -306,7 +307,7 @@ def _write_qc_figures(
 
 def _process_round(
     round_id: str, config: Mapping[str, object]
-) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, Dict[str, object]]:
     rounds = config["rounds"]
     round_config = rounds[round_id]
     filters = config["filters"]
@@ -358,6 +359,7 @@ def _process_round(
         _reference_tracking(round_id, result.stages),
         tag_summary,
         curve_summary,
+        {"round_id": round_id, "path": raw_path, "row_count": merge_result.raw_rows},
     )
 
 
@@ -382,6 +384,11 @@ def main() -> None:
     _write_table(
         pd.concat([output[3] for output in outputs], ignore_index=True),
         tables_root / "curve_fit_summary.csv",
+    )
+    write_preprocessing_manifest(
+        [output[4] for output in outputs],
+        config=config,
+        destination=PATHS.processed / "manifest.json",
     )
 
 
