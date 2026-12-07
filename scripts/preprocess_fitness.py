@@ -294,7 +294,14 @@ def _write_qc_figures(
         plt.close(figure)
 
     curve_summary.insert(0, "round", round_id)
-    return pd.DataFrame(tag_summary_rows), curve_summary
+    tag_summary = pd.DataFrame(tag_summary_rows)
+    tag_numeric = ["mean", "median", "minimum", "maximum"]
+    tag_summary[tag_numeric] = tag_summary[tag_numeric].round(12)
+    if not curve_summary.empty:
+        curve_summary["mean_squared_error"] = curve_summary[
+            "mean_squared_error"
+        ].round(12)
+    return tag_summary, curve_summary
 
 
 def _process_round(

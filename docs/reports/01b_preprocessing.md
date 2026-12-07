@@ -18,10 +18,17 @@ scope and no raw data file was modified.
    non-estimable rows bypass only the noise filter and retain any defined per-sort fitness.
 3. Tag substitutions are counted separately from mature substitutions. They remain in model
    data, have mature-only `mutations`/`nham`, and cannot be labelled wild type.
-4. Population standard deviation (`pstdev`), strict noise comparison, trend orderings, and
-   exponential/saturating/linear curve definitions are unchanged from `fitness_cal.py`.
+4. Population standard deviation (`pstdev`) is an inferred inherited convention: it is the
+   dispersion definition that reproduces the downstream noise filter exactly. The strict
+   noise comparison, trend orderings, and exponential/saturating/linear curve definitions
+   are unchanged from `fitness_cal.py`.
 5. QC uses the pre-noise full-length estimable population for tag-mutant comparisons, making
    its sample counts directly auditable against 11 / 29 / 79.
+6. `minimum_input_count = 5` is inferred from reconstructing the inherited funnel rather
+   than treated as an explicitly documented parameter. It reproduces all definedness stages
+   in all three rounds.
+7. The validation fraction is 0.15, carved from the former 0.75 training fraction while
+   preserving the inherited 0.25 test holdout.
 
 ## Deviations
 
@@ -45,7 +52,7 @@ and table writing is deterministic.
 | Noise filter | 424 / 746 / 3,094 |
 | Tag mutants at length stage | 11 / 29 / 79 |
 | Schema | All six canonical outputs validated in memory before writing; disk round-trip validation completed for r1 and r2 before the time-boxed handoff |
-| References | Each round parent is present, `nham == 0`, and fitness is zero to floating-point precision |
+| References | Each round parent is present, `nham == 0`, and fitness is zero under the explicit `np.isclose(..., atol=1e-12)` acceptance tolerance |
 | Winners | MID1sc11/r1 and MID1sc12/r2 are retained non-estimable with null aggregates; MID1sc13/r3 is estimable at 8.666430 (8.666 to three decimals) |
 | Tests | 49 passed |
 | Raw/data staging | Raw files unchanged; generated `data/processed/` files remain git-ignored |

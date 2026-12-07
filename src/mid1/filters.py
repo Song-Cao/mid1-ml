@@ -84,13 +84,18 @@ def apply_filter_cascade(
         ],
     )
 
+    has_sort_read_evidence = read_prefilter[
+        ["count_sort1", "count_sort2", "count_sort3"]
+    ].sum(axis=1).gt(0)
     unfiltered = read_prefilter.loc[
         read_prefilter["seq"].str.len().eq(full_construct_length)
+        & has_sort_read_evidence
     ].copy()
     filtered = unfiltered.loc[
         ~unfiltered["fitness_estimable"]
         | unfiltered["fitness_std"].lt(noise_cutoff)
     ].copy()
+    record("retained_canonical", len(unfiltered), filtered)
     stages["final_dataset"] = filtered
     LOGGER.info(
         "%s retained canonical records: %d -> %d", round_id, len(unfiltered), len(filtered)

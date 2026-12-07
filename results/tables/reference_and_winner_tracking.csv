@@ -23,6 +23,10 @@ r1,noise_filter,MID1sc10,True,-1.4802973661668753e-16,2.0934566115783667e-16,0,0
 r1,noise_filter,MID1sc11,False,,,,,False
 r1,noise_filter,MID1sc12,True,-0.10717900048310547,0.27399060780259593,5,0,True
 r1,noise_filter,MID1sc13,False,,,,,False
+r1,retained_canonical,MID1sc10,True,-1.4802973661668753e-16,2.0934566115783667e-16,0,0,True
+r1,retained_canonical,MID1sc11,True,,,3,0,False
+r1,retained_canonical,MID1sc12,True,-0.10717900048310547,0.27399060780259593,5,0,True
+r1,retained_canonical,MID1sc13,False,,,,,False
 r1,final_dataset,MID1sc10,True,-1.4802973661668753e-16,2.0934566115783667e-16,0,0,True
 r1,final_dataset,MID1sc11,True,,,3,0,False
 r1,final_dataset,MID1sc12,True,-0.10717900048310547,0.27399060780259593,5,0,True
@@ -51,6 +55,10 @@ r2,noise_filter,MID1sc10,True,-1.7419830963354512,1.050958521899102,3,0,True
 r2,noise_filter,MID1sc11,True,7.4014868308343765e-17,1.0467283057891834e-16,0,0,True
 r2,noise_filter,MID1sc12,False,,,,,False
 r2,noise_filter,MID1sc13,False,,,,,False
+r2,retained_canonical,MID1sc10,True,-1.7419830963354512,1.050958521899102,3,0,True
+r2,retained_canonical,MID1sc11,True,7.4014868308343765e-17,1.0467283057891834e-16,0,0,True
+r2,retained_canonical,MID1sc12,True,,,3,0,False
+r2,retained_canonical,MID1sc13,False,,,,,False
 r2,final_dataset,MID1sc10,True,-1.7419830963354512,1.050958521899102,3,0,True
 r2,final_dataset,MID1sc11,True,7.4014868308343765e-17,1.0467283057891834e-16,0,0,True
 r2,final_dataset,MID1sc12,True,,,3,0,False
@@ -79,6 +87,10 @@ r3,noise_filter,MID1sc10,False,,,,,False
 r3,noise_filter,MID1sc11,True,-3.010918073577237,0.3573174880885277,3,0,True
 r3,noise_filter,MID1sc12,True,-7.4014868308343765e-17,1.0467283057891834e-16,0,0,True
 r3,noise_filter,MID1sc13,True,8.666429599066408,1.9010211157471202,4,0,True
+r3,retained_canonical,MID1sc10,True,,,5,0,False
+r3,retained_canonical,MID1sc11,True,-3.010918073577237,0.3573174880885277,3,0,True
+r3,retained_canonical,MID1sc12,True,-7.4014868308343765e-17,1.0467283057891834e-16,0,0,True
+r3,retained_canonical,MID1sc13,True,8.666429599066408,1.9010211157471202,4,0,True
 r3,final_dataset,MID1sc10,True,,,5,0,False
 r3,final_dataset,MID1sc11,True,-3.010918073577237,0.3573174880885277,3,0,True
 r3,final_dataset,MID1sc12,True,-7.4014868308343765e-17,1.0467283057891834e-16,0,0,True

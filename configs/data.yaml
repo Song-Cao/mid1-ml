@@ -30,5 +30,6 @@ rounds:
     raw_summary: "Mid1_r3_deep_dimsum_summary.csv"
 
 split:
-  train_fraction: 0.75
+  train_fraction: 0.60
+  validation_fraction: 0.15
   test_fraction: 0.25
