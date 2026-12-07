@@ -1,0 +1,7 @@
+step,source,target,position_6_revisited,position_43_revisited,analysis_convention,set_type,mutations
+1,MID1sc10,MID1sc11,False,False,mature positions 1..95; references only,transition,"Q6K,Y59N,N82K"
+1,MID1sc10,MID1sc11,False,False,mature positions 1..95; references only,cumulative_vs_MID1sc10,"Q6K,Y59N,N82K"
+2,MID1sc11,MID1sc12,True,False,mature positions 1..95; references only,transition,"G1D,K6E,Q43R"
+2,MID1sc11,MID1sc12,True,False,mature positions 1..95; references only,cumulative_vs_MID1sc10,"G1D,Q6E,Q43R,Y59N,N82K"
+3,MID1sc12,MID1sc13,False,True,mature positions 1..95; references only,transition,"Q32K,R43Q,Q44L,S80T"
+3,MID1sc12,MID1sc13,False,True,mature positions 1..95; references only,cumulative_vs_MID1sc10,"G1D,Q6E,Q32K,Q44L,Y59N,S80T,N82K"

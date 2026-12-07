@@ -33,3 +33,17 @@ split:
   train_fraction: 0.60
   validation_fraction: 0.15
   test_fraction: 0.25
+
+statistics:
+  motif_mutations:
+    - "G1D"
+    - "Q6E"
+    - "Q32K"
+    - "Q44L"
+    - "Y59N"
+    - "S80T"
+    - "N82K"
+  transient_motif_mutations:
+    - "Q43R"
+  top_variant_count: 20
+  top_decile_fraction: 0.10
