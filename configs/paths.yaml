@@ -1,0 +1,17 @@
+environments:
+  local:
+    raw: "~/OneDrive - University of Cambridge/Mid1"
+    processed: "data/processed"
+    features: "data/features"
+    results: "results"
+  colab:
+    raw: "/content/drive/MyDrive/Mid1"
+    processed: "data/processed"
+    features: "data/features"
+    results: "results"
+  modal:
+    raw: "/mnt/mid1/raw"
+    processed: "data/processed"
+    features: "data/features"
+    results: "results"
+

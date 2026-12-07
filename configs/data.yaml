@@ -1,0 +1,16 @@
+seed: 42
+
+sequence:
+  mature_length: 95
+  construct_tag: "MAGS"
+  construct_length: 99
+  table_sequence_length: 100
+
+filters:
+  full_construct_length: 100
+  noise_iqr_coefficient: 1.0
+
+split:
+  train_fraction: 0.75
+  test_fraction: 0.25
+

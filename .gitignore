@@ -1,0 +1,11 @@
+data/
+results/runs/
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+*.npy
+*.pt
+*.pth
+*.pkl
+*.RData
