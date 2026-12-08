@@ -84,15 +84,38 @@ def _plot_coverage(matrix: pd.DataFrame, round_id: str, figures: Path) -> None:
 
 
 def _plot_nham(
-    before: pd.DataFrame, after: pd.DataFrame, round_id: str, figures: Path
+    before: pd.DataFrame,
+    after: pd.DataFrame,
+    round_id: str,
+    figures: Path,
+    *,
+    noise_filter_applied: bool,
 ) -> None:
     before_counts = analytical_variants(before)["nham"].value_counts().sort_index()
     after_counts = analytical_variants(after)["nham"].value_counts().sort_index()
     orders = sorted(set(before_counts.index) | set(after_counts.index))
     x = np.arange(len(orders))
     figure, axis = plt.subplots(figsize=(7, 4))
-    axis.bar(x - 0.2, [before_counts.get(order, 0) for order in orders], 0.4, label="Before noise")
-    axis.bar(x + 0.2, [after_counts.get(order, 0) for order in orders], 0.4, label="After noise")
+    if noise_filter_applied:
+        axis.bar(
+            x - 0.2,
+            [before_counts.get(order, 0) for order in orders],
+            0.4,
+            label="Before noise",
+        )
+        axis.bar(
+            x + 0.2,
+            [after_counts.get(order, 0) for order in orders],
+            0.4,
+            label="Model dataset",
+        )
+    else:
+        axis.bar(
+            x,
+            [after_counts.get(order, 0) for order in orders],
+            0.7,
+            label="Model dataset; noise gate disabled",
+        )
     axis.set_xticks(x, [int(order) for order in orders])
     axis.set(xlabel="Mature substitutions (nham)", ylabel="Variants", title=POSITIONAL_CONVENTION)
     axis.legend()
@@ -261,7 +284,13 @@ def _run_round(round_id: str, config: Mapping[str, object]) -> Tuple[pd.DataFram
 
     _plot_positional_scores(additive.positions, round_id, figures)
     _plot_coverage(matrix, round_id, figures)
-    _plot_nham(before, after, round_id, figures)
+    _plot_nham(
+        before,
+        after,
+        round_id,
+        figures,
+        noise_filter_applied=bool(config["noise_filter"]["apply"]),
+    )
     _plot_additivity(additive.variants, round_id, figures)
     _plot_set_overlap(position_sets, round_id, figures)
     _plot_epistasis_histograms(additive.variants, after, motifs, round_id, figures)

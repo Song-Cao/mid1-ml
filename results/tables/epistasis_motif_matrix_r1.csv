@@ -326,8 +326,8 @@ r1,39,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,40,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,41,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,42,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,43,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,44,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,43,Q44L,False,1,1,6.90831130444,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,44,Q44L,False,1,1,6.90831130444,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,45,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,46,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,47,Q44L,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -413,7 +413,7 @@ r1,31,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,32,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,33,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,34,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,35,Y59N,False,1,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,35,Y59N,False,1,1,9.20637988285,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,36,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,37,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,38,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -437,7 +437,7 @@ r1,55,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,56,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,57,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,58,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,59,Y59N,False,4,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,59,Y59N,False,4,3,9.20637988285,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,60,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,61,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,62,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -451,7 +451,7 @@ r1,69,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,70,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,71,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,72,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,73,Y59N,False,1,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,73,Y59N,False,1,1,5.58667620627,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,74,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,75,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,76,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -460,7 +460,7 @@ r1,78,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,79,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,80,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,81,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,82,Y59N,False,3,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,82,Y59N,False,3,2,9.30290509616,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,83,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,84,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,85,Y59N,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -505,10 +505,10 @@ r1,28,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,29,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,30,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,31,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,32,S80T,False,2,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,33,S80T,False,1,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,32,S80T,False,2,2,5.60659458097,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,33,S80T,False,1,1,1.39666373264,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,34,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,35,S80T,False,1,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,35,S80T,False,1,1,5.36483396377,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,36,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,37,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,38,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -553,7 +553,7 @@ r1,76,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,77,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,78,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,79,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,80,S80T,False,3,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,80,S80T,False,3,3,5.36483396377,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,81,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,82,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,83,S80T,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -603,7 +603,7 @@ r1,31,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,32,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,33,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,34,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,35,N82K,False,1,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,35,N82K,False,1,1,9.20637988285,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,36,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,37,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,38,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -627,7 +627,7 @@ r1,55,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,56,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,57,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,58,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,59,N82K,False,3,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,59,N82K,False,3,2,9.30290509616,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,60,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,61,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,62,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -650,7 +650,7 @@ r1,78,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature posit
 r1,79,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,80,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,81,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,82,N82K,False,3,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,82,N82K,False,3,2,9.30290509616,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,83,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,84,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,85,N82K,False,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -706,8 +706,8 @@ r1,39,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positi
 r1,40,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,41,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,42,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,43,Q43R,True,4,3,3.49245989754,0.666666666667,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r1,44,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,43,Q43R,True,5,4,5.18147248435,0.75,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,44,Q43R,True,1,1,6.90831130444,1,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,45,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,46,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r1,47,Q43R,True,0,0,,,fitness_estimable=True; tag_substitutions=0; mature positions 1..95

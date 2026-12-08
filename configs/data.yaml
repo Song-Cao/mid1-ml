@@ -12,6 +12,9 @@ filters:
   full_construct_length: 100
   noise_iqr_coefficient: 1.0
 
+noise_filter:
+  apply: false
+
 preprocessing:
   chunk_size: 50000
 

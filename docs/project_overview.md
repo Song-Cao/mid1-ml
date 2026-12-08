@@ -123,13 +123,13 @@ length filter:
 | With count in sort 2 | 748 | 3382 | 4697 |
 | With count in sort 3 | 531 | 1170 | 3457 |
 | Full construct length | 460 | 799 | 3255 |
-| Passing noise filter | 424 | 746 | 3094 |
-| Train / test variants | 318 / 106 | 558 / 188 | 2319 / 775 |
+| Would pass legacy noise filter (not applied) | 424 | 746 | 3094 |
+| Inherited train / test variants (no longer apply) | 318 / 106 | 558 / 188 | 2319 / 775 |
 
 The effective sample size for generalisation is the **variant** count in the final rows,
-not the pair count. Pair construction expands 3094 round-3 variants into roughly 5.2 million
-pairs, but those pairs carry only 3094 independent measurements. Uncertainty must therefore
-be estimated by bootstrapping over variants, never over pairs.
+not the pair count. The current round-3 model population contains 3255 estimable variants;
+expanding these into millions of pairs does not create additional independent measurements.
+Uncertainty must therefore be estimated by bootstrapping over variants, never over pairs.
 
 ## 4a. Provenance of prior results
 
@@ -264,6 +264,12 @@ specific step plan.
   prefix, so all rounds overwrite one literally named file.
 
 **Correctness**
+
+- The fitness estimator and the legacy `fitness_std` noise gate fail in the same direction
+  against strongly enriched variants for the same structural reason. Strong enrichment can
+  produce both an undefined low-stringency denominator and a steep across-sort response;
+  the former makes aggregate fitness inestimable and the latter raises `fitness_std`. The
+  noise gate is therefore implemented for auditability but disabled in configuration.
 
 - Rosetta feature rows are aligned to the variant table **positionally**, with a round filter
   whose sort key is hardcoded to `^r1_(\d+)$`. For r2 and r3 the extraction yields all-NaN

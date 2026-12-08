@@ -210,7 +210,10 @@ def coverage_summary(
     """Summarise overall, per-position and mutation-order coverage before/after noise."""
 
     rows: List[Dict[str, object]] = []
-    for stage, frame in (("before_noise", before_noise), ("after_noise", after_noise)):
+    for stage, frame in (
+        ("full_length_pre_noise", before_noise),
+        ("model_dataset", after_noise),
+    ):
         analytical = analytical_variants(frame)
         observed: Dict[int, Set[str]] = {position: set() for position in range(1, 96)}
         for mutation_string in analytical["mutations"]:

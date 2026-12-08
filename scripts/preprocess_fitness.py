@@ -20,6 +20,7 @@ from mid1.filters import (
     TREND_CLASS_ORDER,
     FilterResult,
     apply_filter_cascade,
+    noise_filter_fitness_bias,
     noise_filter_trend_composition,
 )
 from mid1.fitness import (
@@ -166,12 +167,18 @@ def _write_qc_figures(
     qc_root = figures_root / "qc"
     qc_root.mkdir(parents=True, exist_ok=True)
     analytical = result.stages["full_construct_length"]
-    filtered_analytical = result.stages["noise_filter"]
+    counterfactual_filtered = result.stages["noise_filter"]
+    final_analytical = result.stages["final_analytical_dataset"]
+    retained_label = (
+        "After noise filter"
+        if result.noise_filter_applied
+        else "Would remain under disabled noise filter"
+    )
 
     _plot_histogram(
         (
             ("Before noise filter", analytical["fitness_average"]),
-            ("After noise filter", filtered_analytical["fitness_average"]),
+            (retained_label, counterfactual_filtered["fitness_average"]),
         ),
         xlabel="Fitness average",
         destination=figures_root / f"fitness_average_distribution_{round_id}.png",
@@ -180,9 +187,10 @@ def _write_qc_figures(
     figure, axis = plt.subplots(figsize=(6, 4))
     axis.hist(analytical["fitness_std"], bins=30, alpha=0.7)
     axis.axvline(result.noise_cutoff, color="red", linestyle="--")
-    removed = len(analytical) - len(filtered_analytical)
+    removed = len(analytical) - len(counterfactual_filtered)
     axis.set(xlabel="Fitness standard deviation", ylabel="Frequency")
-    axis.set_title(f"Cutoff {result.noise_cutoff:.3f}; removed {removed}")
+    status = "applied" if result.noise_filter_applied else "disabled; would remove"
+    axis.set_title(f"Cutoff {result.noise_cutoff:.3f}; {status} {removed}")
     figure.tight_layout()
     figure.savefig(figures_root / f"fitness_std_distribution_{round_id}.png", dpi=180)
     plt.close(figure)
@@ -253,7 +261,7 @@ def _write_qc_figures(
             }
         )
 
-    trends = filtered_analytical[["fitness_sort1", "fitness_sort2", "fitness_sort3"]].apply(
+    trends = final_analytical[["fitness_sort1", "fitness_sort2", "fitness_sort3"]].apply(
         lambda row: classify_fitness_trend(row.to_numpy(dtype=float)), axis=1
     )
     order = ("HML", "HLM", "MHL", "MLH", "LMH", "LHM")
@@ -265,7 +273,7 @@ def _write_qc_figures(
     figure.savefig(qc_root / f"fitness_trend_{round_id}.png", dpi=180)
     plt.close(figure)
 
-    curve_fits, curve_summary = fit_sort_curves(filtered_analytical)
+    curve_fits, curve_summary = fit_sort_curves(final_analytical)
     figure, axis = plt.subplots(figsize=(6, 4))
     if not curve_summary.empty:
         errors = curve_summary.set_index("curve").reindex(CURVE_FUNCTIONS)["mean_squared_error"]
@@ -277,7 +285,7 @@ def _write_qc_figures(
 
     if not curve_summary.empty:
         best_curve = curve_summary.sort_values("mean_squared_error").iloc[0]["curve"]
-        selected = filtered_analytical.sort_values("fitness_sort3", ascending=False)
+        selected = final_analytical.sort_values("fitness_sort3", ascending=False)
         selected = pd.concat([selected.head(10), selected.tail(10)]).drop_duplicates("seq")
         figure, axes = plt.subplots(4, 5, figsize=(14, 10), squeeze=False)
         x_values = np.array([0.0, 1.0, 2.0])
@@ -345,11 +353,13 @@ def _process_round(
     pd.DataFrame,
     pd.DataFrame,
     pd.DataFrame,
+    pd.DataFrame,
     Dict[str, object],
 ]:
     rounds = config["rounds"]
     round_config = rounds[round_id]
     filters = config["filters"]
+    noise_filter = config["noise_filter"]
     preprocessing = config["preprocessing"]
     raw_path = PATHS.raw / round_config["raw_summary"]
     LOGGER.info("%s: streaming %s", round_id, raw_path.name)
@@ -373,6 +383,7 @@ def _process_round(
         raw_rows=merge_result.raw_rows,
         full_construct_length=int(filters["full_construct_length"]),
         noise_iqr_coefficient=float(filters["noise_iqr_coefficient"]),
+        apply_noise_filter=bool(noise_filter["apply"]),
     )
     unfiltered = _canonicalize(result.unfiltered, round_id)
     final = _canonicalize(result.filtered, round_id)
@@ -398,12 +409,26 @@ def _process_round(
         round_id=round_id,
         noise_cutoff=result.noise_cutoff,
     )
+    fitness_bias = noise_filter_fitness_bias(
+        result.stages["full_construct_length"],
+        round_id=round_id,
+        noise_cutoff=result.noise_cutoff,
+    )
+    if not result.noise_filter_applied:
+        expected_estimable = {"r1": 460, "r2": 799, "r3": 3255}[round_id]
+        observed_estimable = int(final["fitness_estimable"].sum())
+        if observed_estimable != expected_estimable:
+            raise AssertionError(
+                f"{round_id}: expected {expected_estimable} estimable variants, "
+                f"found {observed_estimable}"
+            )
     return (
         result.funnel,
         _reference_tracking(round_id, result.stages),
         tag_summary,
         curve_summary,
         trend_composition,
+        fitness_bias,
         {"round_id": round_id, "path": raw_path, "row_count": merge_result.raw_rows},
     )
 
@@ -439,8 +464,12 @@ def main() -> None:
         trend_composition,
         PATHS.results / "figures" / "noise_filter_trend_composition.png",
     )
+    _write_table(
+        pd.concat([output[5] for output in outputs], ignore_index=True),
+        tables_root / "noise_filter_fitness_bias.csv",
+    )
     write_preprocessing_manifest(
-        [output[5] for output in outputs],
+        [output[6] for output in outputs],
         config=config,
         destination=PATHS.processed / "manifest.json",
     )

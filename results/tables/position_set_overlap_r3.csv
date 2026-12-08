@@ -52,7 +52,7 @@ r3,50,3,True,False,True,2,True,fitness_estimable=True; tag_substitutions=0; matu
 r3,51,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,52,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,53,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r3,54,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,54,0,False,True,False,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,55,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,56,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,57,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -83,7 +83,7 @@ r3,81,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; m
 r3,82,6,True,False,False,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,83,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,84,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r3,85,1,False,True,False,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,85,1,False,False,True,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,86,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,87,2,True,False,False,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,88,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
@@ -93,4 +93,4 @@ r3,91,1,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; m
 r3,92,0,False,False,False,0,False,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,93,3,True,False,False,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
 r3,94,2,True,False,True,2,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
-r3,95,0,False,True,True,2,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,95,0,False,True,False,1,True,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
