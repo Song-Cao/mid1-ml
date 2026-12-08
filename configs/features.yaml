@@ -14,7 +14,7 @@ backbones:
     embedding_dim: 1280
   esmc:
     model_name: "esmc_600m"
-    checkpoint: "EvolutionaryScale/esmc-600m-2024-12"
+    checkpoint: "Biohub/ESMC-600M"
     embedding_dim: 1152
 
 batch_size:
