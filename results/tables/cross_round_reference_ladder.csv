@@ -1,0 +1,13 @@
+round,reference_name,present,fitness_estimable,fitness_average,fitness_std,nham,next_reference_offset,analysis_convention,cross_round_fitness_range,inconsistency_note
+r1,MID1sc10,True,True,-1.48029736617e-16,2.09345661158e-16,0,,pre-noise full-length; retained read evidence,1.74198309634,same sequence has round-dependent fitness
+r1,MID1sc11,True,False,,,3,,pre-noise full-length; retained read evidence,3.01091807358,same sequence has round-dependent fitness
+r1,MID1sc12,True,True,-0.107179000483,0.273990607803,5,,pre-noise full-length; retained read evidence,0.107179000483,same sequence has round-dependent fitness
+r1,MID1sc13,False,False,,,,,pre-noise full-length; retained read evidence,,insufficient cross-round estimable measurements
+r2,MID1sc10,True,True,-1.74198309634,1.0509585219,3,1.74198309634,pre-noise full-length; retained read evidence,1.74198309634,same sequence has round-dependent fitness
+r2,MID1sc11,True,True,7.40148683083e-17,1.04672830579e-16,0,,pre-noise full-length; retained read evidence,3.01091807358,same sequence has round-dependent fitness
+r2,MID1sc12,True,False,,,3,,pre-noise full-length; retained read evidence,0.107179000483,same sequence has round-dependent fitness
+r2,MID1sc13,False,False,,,,,pre-noise full-length; retained read evidence,,insufficient cross-round estimable measurements
+r3,MID1sc10,True,False,,,5,,pre-noise full-length; retained read evidence,1.74198309634,same sequence has round-dependent fitness
+r3,MID1sc11,True,True,-3.01091807358,0.357317488089,3,3.01091807358,pre-noise full-length; retained read evidence,3.01091807358,same sequence has round-dependent fitness
+r3,MID1sc12,True,True,-7.40148683083e-17,1.04672830579e-16,0,8.66642959907,pre-noise full-length; retained read evidence,0.107179000483,same sequence has round-dependent fitness
+r3,MID1sc13,True,True,8.66642959907,1.90102111575,4,,pre-noise full-length; retained read evidence,,insufficient cross-round estimable measurements

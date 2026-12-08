@@ -7,10 +7,51 @@ sequence:
   table_sequence_length: 100
 
 filters:
+  minimum_input_count: 5
+  minimum_sort_count: 1
   full_construct_length: 100
   noise_iqr_coefficient: 1.0
 
+noise_filter:
+  apply: false
+
+preprocessing:
+  chunk_size: 50000
+
+rounds:
+  r1:
+    reference: "MID1sc10"
+    winner: "MID1sc11"
+    raw_summary: "Mid1_r1_deep_dimsum_summary.csv"
+  r2:
+    reference: "MID1sc11"
+    winner: "MID1sc12"
+    raw_summary: "Mid1_r2_deep_dimsum_summary.csv"
+  r3:
+    reference: "MID1sc12"
+    winner: "MID1sc13"
+    raw_summary: "Mid1_r3_deep_dimsum_summary.csv"
+
 split:
-  train_fraction: 0.75
+  train_fraction: 0.60
+  validation_fraction: 0.15
   test_fraction: 0.25
 
+statistics:
+  motif_mutations:
+    - "G1D"
+    - "Q6E"
+    - "Q32K"
+    - "Q44L"
+    - "Y59N"
+    - "S80T"
+    - "N82K"
+  transient_motif_mutations:
+    - "Q43R"
+  top_variant_count: 20
+  top_decile_fraction: 0.10
+
+diagnostics:
+  bootstrap_iterations: 2000
+  confidence_level: 0.95
+  deming_error_variance_ratio: 1.0
