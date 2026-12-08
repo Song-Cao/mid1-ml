@@ -7,10 +7,13 @@ import pandas as pd
 import pytest
 
 from mid1.features.artifacts import (
+    assert_shared_sequence_coverage,
     canonical_sequence,
     load_feature,
+    load_parent_feature,
     sequence_index_checksum,
     write_feature_artifact,
+    write_parent_feature_artifact,
 )
 from mid1.features.descriptors import aaindex, load_aaindex_table, onehot
 from mid1.numbering import reference_sequence
@@ -106,3 +109,67 @@ def test_writer_is_byte_reproducible_for_array_index_and_sidecars(tmp_path):
         config={"seed": 42},
     )
     assert before == {name: (tmp_path / name).read_bytes() for name in names}
+
+
+def test_parent_key_keeps_recurrent_sequence_rows_distinct_and_checks_provenance(tmp_path):
+    pytest.importorskip("pyarrow")
+    sequence = reference_sequence("MID1sc12", construct=True, stop=True)
+    parent_a = reference_sequence("MID1sc10", construct=True, stop=True)
+    parent_b = reference_sequence("MID1sc11", construct=True, stop=True)
+    requests = pd.DataFrame(
+        {
+            "seq": [sequence, sequence],
+            "parent": ["MID1sc10", "MID1sc11"],
+            "parent_seq": [parent_a, parent_b],
+        }
+    )
+    output = tmp_path / "relative.npy"
+    write_parent_feature_artifact(
+        output,
+        requests,
+        lambda values, parents: np.asarray(
+            [[sum(a != b for a, b in zip(value, parent))] for value, parent in zip(values, parents)],
+            dtype=np.float32,
+        ),
+        backbone="test",
+        checkpoint="test",
+        config={"seed": 42},
+    )
+    loaded = load_parent_feature(output, requests.iloc[::-1].reset_index(drop=True))
+    assert loaded.shape == (2, 1)
+    stored = pd.read_parquet(output.with_suffix(".index.parquet"))
+    assert stored[["seq", "parent"]].drop_duplicates().shape[0] == 2
+    incorrect = requests.iloc[[0]].copy()
+    incorrect["parent_seq"] = parent_b
+    with pytest.raises(ValueError, match="provenance"):
+        load_parent_feature(output, incorrect)
+
+
+def test_key_classes_must_cover_the_same_sequences(tmp_path):
+    pytest.importorskip("pyarrow")
+    sequences = [
+        reference_sequence("MID1sc10", construct=True, stop=True),
+        reference_sequence("MID1sc11", construct=True, stop=True),
+    ]
+    absolute = tmp_path / "absolute.npy"
+    relative = tmp_path / "relative.npy"
+    write_feature_artifact(
+        absolute,
+        sequences,
+        onehot,
+        backbone="test",
+        checkpoint="test",
+        config={},
+    )
+    requests = pd.DataFrame(
+        {"seq": sequences, "parent": ["MID1sc10"] * 2, "parent_seq": [sequences[0]] * 2}
+    )
+    write_parent_feature_artifact(
+        relative,
+        requests,
+        lambda values, parents: np.ones((len(values), 1), dtype=np.float32),
+        backbone="test",
+        checkpoint="test",
+        config={},
+    )
+    assert_shared_sequence_coverage(absolute, relative)

@@ -6,3 +6,25 @@ aaindex_table: "configs/aaindex_georgiev_2009_standardized.csv"
 storage:
   residue_dtype: "float16"
   compute_dtype: "float32"
+
+backbones:
+  esm2:
+    model_name: "esm2_t33_650M_UR50D"
+    checkpoint: "facebook/esm2_t33_650M_UR50D"
+    embedding_dim: 1280
+  esmc:
+    model_name: "esmc_600m"
+    checkpoint: "EvolutionaryScale/esmc-600m-2024-12"
+    embedding_dim: 1152
+
+batch_size:
+  esm2_embeddings: 128
+  esmc_embeddings: 128
+  masked_sequences: 256
+
+modal:
+  app_name: "mid1-features"
+  gpu: "A100-40GB"
+  weights_volume: "mid1-feature-weights"
+  artifacts_volume: "mid1-feature-artifacts"
+  timeout_seconds: 7200

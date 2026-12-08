@@ -17,6 +17,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+gpu = [
+  "accelerate>=0.30",
+  "esm>=3.2",
+  "modal>=1.2",
+  "torch>=2.2",
+  "transformers>=4.41",
+]
 test = [
   "pytest>=7.4",
   "pytest-cov>=4.1",
