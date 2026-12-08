@@ -8,9 +8,11 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 import pandas as pd
+import torch
 
 from mid1.benchmark import (
     CPU_ARMS,
@@ -19,10 +21,18 @@ from mid1.benchmark import (
     load_benchmark_features,
     summarize_arms,
 )
-from mid1.datasets import fold_rows
+from mid1.datasets import fold_rows, pair_index_arrays
 from mid1.features.artifacts import load_parent_feature
 from mid1.features.pipeline import load_feature_records
 from mid1.models.baselines import fit_random_forest, fit_ridge
+from mid1.models.neural import CTContrastive, DifferenceMLP, MLPRegressor, ResidueCNN
+from mid1.neural_training import (
+    absolute_predict,
+    contrastive_predict,
+    internal_variant_split,
+    train_absolute,
+    train_contrastive,
+)
 from mid1.utils import (
     PATHS,
     build_run_manifest,
@@ -141,14 +151,436 @@ def train_cpu_arms(config_path: str) -> Path:
     return run_directory
 
 
+def _load_neural_features(records: pd.DataFrame, feature_root: Path) -> dict[str, np.ndarray]:
+    """Join the ESM-2 arrays to r3 by their declared artefact keys."""
+    requests = records[["seq", "parent", "parent_seq"]]
+    from mid1.features.artifacts import load_feature
+
+    return {
+        "mean": load_feature(feature_root / "mean_esm2.npy", records["seq"]),
+        "residue": load_feature(feature_root / "residue_esm2.npy", records["seq"]),
+        "delta": load_parent_feature(feature_root / "residue_delta_esm2.npy", requests),
+    }
+
+
+def _absolute_model(arm: str, input_dim: int, parameters: dict[str, object]) -> torch.nn.Module:
+    if arm == "arm5_esm2_mean_mlp":
+        return MLPRegressor(input_dim, int(parameters["hidden_dim"]), float(parameters["dropout"]))
+    if arm in {"arm8_esm2_residue_cnn", "arm9_esm2_delta_cnn"}:
+        return ResidueCNN(input_dim, int(parameters["hidden_dim"]), float(parameters["dropout"]))
+    raise ValueError(f"unknown absolute arm {arm}")
+
+
+def _contrastive_model(
+    arm: str, input_dim: int, parameters: dict[str, object], *, use_first_fitness: bool
+) -> torch.nn.Module:
+    if arm == "arm7_esm2_mean_contrastive":
+        return DifferenceMLP(input_dim, int(parameters["hidden_dim"]), float(parameters["dropout"]))
+    if arm == "arm10_esm2_residue_ct":
+        return CTContrastive(
+            input_dim,
+            stem=str(parameters["stem"]),
+            d_model=int(parameters["d_model"]),
+            nhead=int(parameters["nhead"]),
+            dim_ff=int(parameters["dim_ff"]),
+            blocks=int(parameters["blocks"]),
+            dropout=float(parameters["dropout"]),
+            use_first_fitness=use_first_fitness,
+        )
+    raise ValueError(f"unknown contrastive arm {arm}")
+
+
+def _select_neural_parameters(
+    arm: str,
+    features: np.ndarray,
+    records: pd.DataFrame,
+    membership: pd.DataFrame,
+    config: dict[str, object],
+    device: torch.device,
+) -> tuple[dict[str, object], pd.DataFrame]:
+    """Select one neural configuration on fold 1 training variants only."""
+    seed = int(config["seed"])
+    neural = config["neural"]
+    training_rows, _ = fold_rows(membership, 0)
+    parent_row = int(np.flatnonzero(records["seq"].eq(records["parent_seq"]))[0])
+    fitting, validation = internal_variant_split(
+        training_rows,
+        parent_row=parent_row,
+        validation_fraction=0.2,
+        seed=seed,
+    )
+    targets = records["fitness_average"].to_numpy(dtype=np.float32)
+    sequences = records["seq"].astype(str).to_numpy()
+    grid = neural["ct_grid"] if arm == "arm10_esm2_residue_ct" else neural["grid"]
+    rows = []
+    best: tuple[float, dict[str, object]] | None = None
+    for grid_index, candidate_raw in enumerate(grid):
+        candidate = dict(candidate_raw)
+        torch.manual_seed(seed + grid_index)
+        if arm in {"arm5_esm2_mean_mlp", "arm8_esm2_residue_cnn"}:
+            model = _absolute_model(arm, features.shape[-1], candidate)
+            _, history, loss = train_absolute(
+                model,
+                features,
+                targets,
+                fitting,
+                validation,
+                parameters=candidate,
+                maximum_epochs=int(neural["maximum_epochs"]),
+                patience=int(neural["patience"]),
+                batch_size=int(neural["batch_size"]),
+                seed=seed,
+                device=device,
+            )
+        else:
+            model = _contrastive_model(arm, features.shape[-1], candidate, use_first_fitness=True)
+            _, history, loss, _ = train_contrastive(
+                model,
+                features,
+                targets,
+                sequences,
+                fitting,
+                validation,
+                max_distance=5,
+                use_first_fitness=True,
+                parameters=candidate,
+                maximum_epochs=int(neural["maximum_epochs"]),
+                patience=int(neural["patience"]),
+                batch_size=int(neural["batch_size"]),
+                pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
+                seed=seed,
+                device=device,
+            )
+        rows.append(
+            {
+                "arm": arm,
+                "grid_index": grid_index,
+                "validation_loss": loss,
+                "epochs": len(history),
+                **candidate,
+            }
+        )
+        if best is None or loss < best[0]:
+            best = (loss, candidate)
+    assert best is not None
+    return best[1], pd.DataFrame(rows)
+
+
+def _mean_anchor_prediction(
+    model: torch.nn.Module,
+    features: np.ndarray,
+    targets: np.ndarray,
+    sequences: np.ndarray,
+    training_rows: np.ndarray,
+    test_rows: np.ndarray,
+    *,
+    use_first_fitness: bool,
+    max_distance: int | None,
+    batch_size: int,
+    device: torch.device,
+) -> np.ndarray:
+    """Average f(anchor)+delta(anchor,target) over eligible training anchors."""
+    output = np.empty(len(test_rows), dtype=np.float32)
+    for output_row, target_row in enumerate(test_rows):
+        if max_distance is None:
+            anchors = training_rows
+        else:
+            target_sequence = str(sequences[target_row]).rstrip("*")
+            anchors = np.asarray(
+                [
+                    row
+                    for row in training_rows
+                    if sum(a != b for a, b in zip(str(sequences[row]).rstrip("*"), target_sequence))
+                    <= max_distance
+                ],
+                dtype=np.int64,
+            )
+        if not len(anchors):
+            raise ValueError(f"no eligible training anchor for variant row {target_row}")
+        target = np.full(len(anchors), target_row, dtype=np.int64)
+        differences = contrastive_predict(
+            model,
+            features,
+            targets,
+            anchors,
+            target,
+            use_first_fitness=use_first_fitness,
+            batch_size=batch_size,
+            device=device,
+        )
+        output[output_row] = float(np.mean(targets[anchors] + differences))
+    return output
+
+
+def train_gpu_arms(
+    config_path: str,
+    output_root: str,
+    persist: Callable[[], None] | None = None,
+) -> Path:
+    """Train arms 5, 7, 8, 9 and 10 in one CUDA process and persist all outputs."""
+    started = time.perf_counter()
+    config = load_config(config_path)
+    seed = int(config["seed"])
+    seed_everything(seed)
+    if not torch.cuda.is_available():
+        raise RuntimeError("--gpu-arms requires CUDA after CPU-side validation")
+    device = torch.device("cuda")
+    records = load_feature_records(PATHS.processed)
+    records = records.loc[records["round_id"].eq("r3")].reset_index(drop=True)
+    membership = pd.read_csv(PATHS.results / "tables" / "benchmark_split_membership.csv")
+    membership = membership.loc[membership["round_id"].eq("r3")].reset_index(drop=True)
+    membership["variant_row"] = np.arange(len(membership), dtype=np.int64)
+    if not membership["seq"].equals(records["seq"]):
+        raise ValueError("r3 split membership and feature records are not row-aligned")
+    feature_root = Path(os.environ.get("MID1_FEATURE_ROOT", str(PATHS.features)))
+    cpu_features = _load_neural_features(records, feature_root)
+    features = {
+        name: torch.as_tensor(values, device=device)
+        for name, values in cpu_features.items()
+    }
+    del cpu_features
+    targets = records["fitness_average"].to_numpy(dtype=np.float32)
+    sequences = records["seq"].astype(str).to_numpy()
+    parent_row = int(np.flatnonzero(records["seq"].eq(records["parent_seq"]))[0])
+    neural = config["neural"]
+    output = Path(output_root)
+    output.mkdir(parents=True, exist_ok=True)
+    selected_path = output / "selected_hyperparameters.json"
+    grid_path = output / "hyperparameter_grid.csv"
+    if selected_path.exists() and grid_path.exists():
+        selected = json.loads(selected_path.read_text())
+        print("resuming with persisted hyperparameter selection", flush=True)
+    else:
+        selected = {}
+        grids = []
+        for arm, block in (
+            ("arm5_esm2_mean_mlp", "mean"),
+            ("arm8_esm2_residue_cnn", "residue"),
+            ("arm10_esm2_residue_ct", "residue"),
+        ):
+            print(f"selecting hyperparameters for {arm}", flush=True)
+            selected[arm], grid = _select_neural_parameters(
+                arm, features[block], records, membership, config, device
+            )
+            grids.append(grid)
+        selected["arm7_esm2_mean_contrastive"] = dict(selected["arm5_esm2_mean_mlp"])
+        selected["arm9_esm2_delta_cnn"] = dict(selected["arm8_esm2_residue_cnn"])
+        pd.concat(grids, ignore_index=True).to_csv(grid_path, index=False)
+        selected_path.write_text(json.dumps(selected, indent=2, sort_keys=True) + "\n")
+        if persist is not None:
+            persist()
+
+    histories = []
+    predictions = []
+    pair_predictions = []
+    arms = (
+        ("arm5_esm2_mean_mlp", "mean", "absolute", False),
+        ("arm7_esm2_mean_contrastive", "mean", "contrastive", False),
+        ("arm8_esm2_residue_cnn", "residue", "absolute", False),
+        ("arm9_esm2_delta_cnn", "delta", "absolute", False),
+        ("arm10_esm2_residue_ct", "residue", "contrastive", True),
+    )
+    for arm, block, objective, use_first_fitness in arms:
+        print(f"training {arm}", flush=True)
+        arm_features = features[block]
+        parameters = selected[arm]
+        for fold in range(int(config["n_folds"])):
+            print(f"{arm} fold {fold + 1}/{config['n_folds']}", flush=True)
+            fold_stem = output / f"{arm}_fold{fold}"
+            prediction_path = Path(f"{fold_stem}_predictions.csv")
+            history_path = Path(f"{fold_stem}_history.csv")
+            pair_path = Path(f"{fold_stem}_pairs.parquet")
+            checkpoint_path = Path(f"{fold_stem}.pt")
+            required = [prediction_path, history_path, checkpoint_path]
+            if objective == "contrastive":
+                required.append(pair_path)
+            if all(path.exists() for path in required):
+                print(f"resuming completed {arm} fold {fold}", flush=True)
+                predictions.append(pd.read_csv(prediction_path))
+                histories.append(pd.read_csv(history_path))
+                if objective == "contrastive":
+                    pair_predictions.append(pd.read_parquet(pair_path))
+                continue
+            torch.manual_seed(seed + fold)
+            training_rows, test_rows = fold_rows(membership, fold)
+            fitting, validation = internal_variant_split(
+                training_rows,
+                parent_row=parent_row,
+                validation_fraction=0.2,
+                seed=seed + fold,
+            )
+            if objective == "absolute":
+                model = _absolute_model(arm, arm_features.shape[-1], parameters)
+                model, history, _, = train_absolute(
+                    model,
+                    arm_features,
+                    targets,
+                    fitting,
+                    validation,
+                    parameters=parameters,
+                    maximum_epochs=int(neural["maximum_epochs"]),
+                    patience=int(neural["patience"]),
+                    batch_size=int(neural["batch_size"]),
+                    seed=seed + fold,
+                    device=device,
+                )
+                parent_prediction = absolute_predict(
+                    model,
+                    arm_features,
+                    np.asarray([parent_row]),
+                    batch_size=int(neural["batch_size"]),
+                    device=device,
+                )[0]
+                predicted = absolute_predict(
+                    model,
+                    arm_features,
+                    test_rows,
+                    batch_size=int(neural["batch_size"]),
+                    device=device,
+                ) - parent_prediction
+                schemes = {"parent": predicted}
+            else:
+                model = _contrastive_model(
+                    arm,
+                    arm_features.shape[-1],
+                    parameters,
+                    use_first_fitness=use_first_fitness,
+                )
+                model, history, _, pair_count = train_contrastive(
+                    model,
+                    arm_features,
+                    targets,
+                    sequences,
+                    fitting,
+                    validation,
+                    max_distance=5,
+                    use_first_fitness=use_first_fitness,
+                    parameters=parameters,
+                    maximum_epochs=int(neural["maximum_epochs"]),
+                    patience=int(neural["patience"]),
+                    batch_size=int(neural["batch_size"]),
+                    pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
+                    seed=seed + fold,
+                    device=device,
+                )
+                first = np.full(len(test_rows), parent_row, dtype=np.int64)
+                parent_prediction = contrastive_predict(
+                    model,
+                    arm_features,
+                    targets,
+                    first,
+                    test_rows,
+                    use_first_fitness=use_first_fitness,
+                    batch_size=int(neural["batch_size"]),
+                    device=device,
+                )
+                mean_prediction = _mean_anchor_prediction(
+                    model,
+                    arm_features,
+                    targets,
+                    sequences,
+                    training_rows,
+                    test_rows,
+                    use_first_fitness=use_first_fitness,
+                    max_distance=5,
+                    batch_size=int(neural["batch_size"]),
+                    device=device,
+                )
+                schemes = {"parent": parent_prediction, "mean_training_anchors": mean_prediction}
+                history["eligible_training_pairs"] = pair_count
+                pair_first, pair_second = pair_index_arrays(
+                    sequences, test_rows, max_distance=5
+                )
+                direct_pair = contrastive_predict(
+                    model,
+                    arm_features,
+                    targets,
+                    pair_first,
+                    pair_second,
+                    use_first_fitness=use_first_fitness,
+                    batch_size=int(neural["batch_size"]),
+                    device=device,
+                )
+                pair_frame = pd.DataFrame(
+                        {
+                            "arm": arm,
+                            "fold": fold,
+                            "row_A": pair_first,
+                            "row_B": pair_second,
+                            "seq_A": sequences[pair_first],
+                            "seq_B": sequences[pair_second],
+                            "fitness_A": targets[pair_first],
+                            "fitness_B": targets[pair_second],
+                            "observed_delta": targets[pair_second] - targets[pair_first],
+                            "prediction_delta": direct_pair,
+                        }
+                    )
+                pair_predictions.append(pair_frame)
+            history["arm"] = arm
+            history["fold"] = fold
+            histories.append(history)
+            torch.save(model.state_dict(), checkpoint_path)
+            fold_predictions = []
+            for scheme, values in schemes.items():
+                frame = records.iloc[test_rows][
+                    ["seq", "parent", "parent_seq", "round_id", "nham", "fitness_average"]
+                ].copy()
+                frame["prediction"] = values
+                frame["fold"] = fold
+                frame["arm"] = arm
+                frame["anchor_scheme"] = scheme
+                frame["is_parent"] = False
+                fold_predictions.append(frame)
+            fold_prediction_table = pd.concat(fold_predictions, ignore_index=True)
+            predictions.append(fold_prediction_table)
+            fold_prediction_table.to_csv(prediction_path, index=False)
+            history.to_csv(history_path, index=False)
+            if objective == "contrastive":
+                pair_frame.to_parquet(pair_path, index=False)
+            if persist is not None:
+                persist()
+        for scheme in (["parent", "mean_training_anchors"] if objective == "contrastive" else ["parent"]):
+            parent = records.iloc[[parent_row]][
+                ["seq", "parent", "parent_seq", "round_id", "nham", "fitness_average"]
+            ].copy()
+            parent["prediction"] = 0.0
+            parent["fold"] = -1
+            parent["arm"] = arm
+            parent["anchor_scheme"] = scheme
+            parent["is_parent"] = True
+            predictions.append(parent)
+    prediction_table = pd.concat(predictions, ignore_index=True)
+    prediction_table.to_csv(output / "predictions.csv", index=False)
+    pd.concat(pair_predictions, ignore_index=True).to_parquet(
+        output / "pair_predictions.parquet", index=False
+    )
+    pd.concat(histories, ignore_index=True).to_csv(output / "epoch_metrics.csv", index=False)
+    (output / "resolved_config.json").write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
+    write_run_manifest(
+        output,
+        build_run_manifest(
+            config=config,
+            seed=seed,
+            device=str(torch.cuda.get_device_name()),
+            wall_clock_seconds=time.perf_counter() - started,
+        ),
+    )
+    return output
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu-arms", action="store_true")
+    parser.add_argument("--gpu-arms", action="store_true")
     parser.add_argument("--config", default="configs/benchmark.yaml")
+    parser.add_argument("--output-root", default="results/runs/benchmark_gpu_arms")
     arguments = parser.parse_args()
-    if not arguments.cpu_arms:
-        parser.error("select --cpu-arms")
-    print(train_cpu_arms(arguments.config))
+    if arguments.cpu_arms == arguments.gpu_arms:
+        parser.error("select exactly one of --cpu-arms and --gpu-arms")
+    if arguments.cpu_arms:
+        print(train_cpu_arms(arguments.config))
+    else:
+        print(train_gpu_arms(arguments.config, arguments.output_root))
 
 
 if __name__ == "__main__":

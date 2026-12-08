@@ -94,3 +94,32 @@ def pair_rows(
             "fitness_delta": fitness[second] - fitness[first],
         }
     )
+
+
+def pair_index_arrays(
+    sequences: np.ndarray,
+    rows: Iterable[int],
+    *,
+    max_distance: int | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return compact unordered pair-row arrays for one variant subset."""
+    selected = np.asarray(list(rows), dtype=np.int64)
+    first_local, second_local = np.triu_indices(len(selected), k=1)
+    first, second = selected[first_local], selected[second_local]
+    if max_distance is not None:
+        stripped = [str(sequence).rstrip("*") for sequence in sequences]
+        if any(len(sequence) != 99 for sequence in stripped):
+            raise ValueError("pair distances require 99-aa constructs")
+        encoded = np.frombuffer("".join(stripped).encode("ascii"), dtype=np.uint8).reshape(
+            len(stripped), 99
+        )
+        keep = np.empty(len(first), dtype=bool)
+        chunk_size = 100_000
+        for start in range(0, len(first), chunk_size):
+            stop = min(start + chunk_size, len(first))
+            distances = np.count_nonzero(
+                encoded[first[start:stop]] != encoded[second[start:stop]], axis=1
+            )
+            keep[start:stop] = distances <= max_distance
+        first, second = first[keep], second[keep]
+    return first, second
