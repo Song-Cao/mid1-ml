@@ -5,6 +5,7 @@ import torch
 from types import SimpleNamespace
 
 from mid1.features.language_model import (
+    construct_difference_indices,
     mean_pool,
     mutation_pool,
     mutation_token_indices,
@@ -72,16 +73,18 @@ def test_mutpool_uses_bos_aware_mature_plus_four_index():
     np.testing.assert_array_equal(pooled[0], residue[0, mature_position + 4])
 
 
-def test_parent_row_and_tag_only_variant_have_zero_mutpool_and_pll():
+def test_parent_row_has_zero_scores_but_tag_variant_contributes_to_pll():
     parent = reference_sequence("MID1sc10", construct=True)
     tag_variant = "A" + parent[1:]
     residue = np.ones((2, 101, 4), dtype=np.float32)
     pooled = mutation_pool(residue, [parent, tag_variant], [parent, parent])
     np.testing.assert_array_equal(pooled, np.zeros_like(pooled))
+    assert construct_difference_indices(tag_variant, parent) == (0,)
     pll = parent_relative_pll(
         [parent, tag_variant], [parent, parent], _deterministic_masked_scorer, batch_size=2
     )
-    np.testing.assert_array_equal(pll, np.zeros((2, 1)))
+    assert pll[0, 0] == 0.0
+    assert pll[1, 0] != 0.0
 
 
 def test_mean_and_delta_compute_in_float32():

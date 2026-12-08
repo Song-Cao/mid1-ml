@@ -120,9 +120,73 @@ def run_all_features(git_commit: str) -> dict[str, object]:
     }
 
 
+@app.function(
+    image=image,
+    gpu="A100-40GB",
+    memory=32768,
+    timeout=7200,
+    volumes={str(ARTIFACT_ROOT): artifacts_volume},
+)
+def refresh_zero_shot_scores(git_commit: str) -> dict[str, object]:
+    """Regenerate construct-difference PLL and inverse-folding scores, then exit."""
+    import sys
+
+    os.environ["MID1_ENVIRONMENT"] = "modal"
+    os.environ["MID1_GIT_COMMIT"] = git_commit
+    sys.path.insert(0, str(CONTAINER_ROOT / "src"))
+    os.chdir(CONTAINER_ROOT)
+    from crossfit.modal_provenance import verify_staged_inputs
+    from crossfit.modal_runtime import attach_artifact_volume, run_script, write_session_manifest
+
+    input_gate = verify_staged_inputs(CONTAINER_ROOT)
+    features = attach_artifact_volume(CONTAINER_ROOT, ARTIFACT_ROOT)
+    run_script(CONTAINER_ROOT, "regenerate_zero_shot.py", ["--backbone", "all"])
+    run_script(CONTAINER_ROOT, "prepare_structure.py")
+    run_script(
+        CONTAINER_ROOT,
+        "generate_structure_features.py",
+        [
+            "--repository",
+            "/opt/LigandMPNN",
+            "--checkpoint-root",
+            "/opt/LigandMPNN/model_params",
+        ],
+    )
+    output_names = (
+        "pll_esm2",
+        "pll_esmc",
+        "if_loglik_ligandmpnn",
+        "if_loglik_ligandmpnn_no_ts",
+        "if_loglik_proteinmpnn",
+    )
+    outputs = sorted(
+        path
+        for name in output_names
+        for path in features.glob(f"{name}.*")
+        if path.is_file()
+    )
+    inputs = sorted((CONTAINER_ROOT / "data" / "processed").glob("variant_data_r?.csv"))
+    inputs.append(CONTAINER_ROOT / "data" / "structures" / "5OD1.cif")
+    manifest_path = features / "modal_score_refresh.json"
+    write_session_manifest(manifest_path, inputs=inputs, outputs=outputs, device="cuda")
+    artifacts_volume.commit()
+    return {
+        "input_gate": input_gate,
+        "score_files": len(outputs),
+        "score_bytes": sum(path.stat().st_size for path in outputs),
+        "git_commit": git_commit,
+    }
+
+
 @app.local_entrypoint()
-def main() -> None:
+def main(mode: str = "all") -> None:
     """Launch the one GPU session and print its persisted result."""
     if LOCAL_GIT_COMMIT is None:
         raise RuntimeError("the local entrypoint must run from a Git worktree")
-    print(json.dumps(run_all_features.remote(LOCAL_GIT_COMMIT), indent=2, sort_keys=True))
+    if mode == "all":
+        result = run_all_features.remote(LOCAL_GIT_COMMIT)
+    elif mode == "scores":
+        result = refresh_zero_shot_scores.remote(LOCAL_GIT_COMMIT)
+    else:
+        raise ValueError("mode must be 'all' or 'scores'")
+    print(json.dumps(result, indent=2, sort_keys=True))

@@ -52,7 +52,9 @@ The exact selections are:
 - ProteinMPNN sensitivity: chain-A protein only.
 
 The primary `if_loglik` and both sensitivities are the summed modeled-position log-likelihood of
-the variant minus the corresponding named parent. The implementation uses the official
+the variant minus the corresponding named parent over construct-coordinate differences. Tag
+positions and mature position 95 are absent from 5OD1 and therefore explicit unmodelled gaps;
+PLL, which operates on the full construct, does score those substitutions. The implementation uses the official
 LigandMPNN code at revision `26ec57ac976ade5379920dbd43c7f97a91cf82de`.
 
 ## 4. Decisions under AGENTS.md section 1

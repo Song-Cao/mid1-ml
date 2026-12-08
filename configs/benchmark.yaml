@@ -1,0 +1,24 @@
+seed: 42
+n_folds: 5
+bootstrap_iterations: 1000
+confidence_level: 0.95
+top_k: [10, 20, 50]
+pair_distance_thresholds: [3, 5, 10, null]
+
+ridge_alphas: [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+random_forest:
+  n_estimators: 500
+  max_features: [0.33, 0.5, 1.0]
+  min_samples_leaf: [1, 2]
+
+neural:
+  batch_size: 256
+  maximum_epochs: 100
+  patience: 10
+  grid:
+    - {hidden_dim: 256, dropout: 0.1, learning_rate: 0.0001, weight_decay: 0.0001}
+    - {hidden_dim: 256, dropout: 0.2, learning_rate: 0.0001, weight_decay: 0.0001}
+    - {hidden_dim: 512, dropout: 0.1, learning_rate: 0.0001, weight_decay: 0.0001}
+    - {hidden_dim: 512, dropout: 0.2, learning_rate: 0.0001, weight_decay: 0.0001}
+    - {hidden_dim: 256, dropout: 0.1, learning_rate: 0.0003, weight_decay: 0.0001}
+    - {hidden_dim: 512, dropout: 0.1, learning_rate: 0.0003, weight_decay: 0.0001}

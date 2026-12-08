@@ -105,6 +105,17 @@ def mutation_token_indices(sequence: str, parent_sequence: str) -> tuple[int, ..
     return tuple(positions)
 
 
+def construct_difference_indices(sequence: str, parent_sequence: str) -> tuple[int, ...]:
+    """Return zero-based construct coordinates that differ from the named parent."""
+    if len(sequence) != 99 or len(parent_sequence) != 99:
+        raise ValueError("difference-indexed features require two 99-aa constructs")
+    return tuple(
+        position
+        for position, (observed, parent) in enumerate(zip(sequence, parent_sequence))
+        if observed != parent
+    )
+
+
 def mutation_pool(
     residue: np.ndarray,
     sequences: Sequence[str],
@@ -129,7 +140,7 @@ def parent_relative_pll(
     *,
     batch_size: int,
 ) -> np.ndarray:
-    """Sum observed masked log-probability differences over mature substitutions."""
+    """Sum observed masked log-probability differences over construct substitutions."""
     variants = _validate_equal_sequences(sequences)
     parents = _validate_equal_sequences(parent_sequences)
     if len(variants) != len(parents) or len(variants[0]) != len(parents[0]):
@@ -139,8 +150,7 @@ def parent_relative_pll(
     task_rows: list[int] = []
     task_signs: list[float] = []
     for row, (sequence, parent) in enumerate(zip(variants, parents)):
-        for token_index in mutation_token_indices(sequence, parent):
-            construct_index = token_index - 1
+        for construct_index in construct_difference_indices(sequence, parent):
             task_sequences.extend((sequence, parent))
             task_positions.extend((construct_index, construct_index))
             task_rows.extend((row, row))

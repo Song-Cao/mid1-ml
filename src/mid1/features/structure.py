@@ -17,6 +17,7 @@ import torch
 from Bio.PDB import MMCIFParser, PDBIO, Select
 from Bio.SeqUtils import seq1
 
+from mid1.features.language_model import construct_difference_indices
 from mid1.numbering import MATURE_LENGTH, reference_sequence
 
 
@@ -138,20 +139,25 @@ def prepare_5od1(cif_path: str | Path, output_root: str | Path) -> dict[str, obj
 def parent_relative_structure_score(
     sequences: Sequence[str],
     parent_sequences: Sequence[str],
-    scorer: Callable[[Sequence[str]], np.ndarray],
+    scorer: Callable[[Sequence[str], Sequence[Sequence[int]]], np.ndarray],
 ) -> np.ndarray:
-    """Return inverse-folding log-likelihood of variant minus named parent."""
+    """Return IF log-likelihood differences at construct differences modeled by 5OD1."""
     if len(sequences) != len(parent_sequences):
         raise ValueError("variant and parent sequence batches must align")
-    unique = sorted(set(sequences) | set(parent_sequences))
-    values = np.asarray(scorer(unique), dtype=np.float64)
-    if values.shape != (len(unique),):
-        raise ValueError("structure scorer must return one scalar per sequence")
-    lookup = dict(zip(unique, values))
-    return np.asarray(
-        [[lookup[sequence] - lookup[parent]] for sequence, parent in zip(sequences, parent_sequences)],
-        dtype=np.float32,
-    )
+    task_sequences: list[str] = []
+    task_positions: list[tuple[int, ...]] = []
+    for sequence, parent in zip(sequences, parent_sequences):
+        positions = tuple(
+            position
+            for position in construct_difference_indices(sequence, parent)
+            if 4 <= position < 98
+        )
+        task_sequences.extend((sequence, parent))
+        task_positions.extend((positions, positions))
+    values = np.asarray(scorer(task_sequences, task_positions), dtype=np.float64)
+    if values.shape != (len(task_sequences),):
+        raise ValueError("structure scorer must return one scalar per sequence-position task")
+    return (values[0::2] - values[1::2]).astype(np.float32)[:, None]
 
 
 class LigandMPNNScorer:
@@ -204,14 +210,27 @@ class LigandMPNNScorer:
         self.template["symmetry_residues"] = [[]]
 
     @torch.inference_mode()
-    def __call__(self, construct_sequences: Sequence[str]) -> np.ndarray:
-        """Score modeled mature residues 1..94; position 95 is the explicit 5OD1 gap."""
+    def __call__(
+        self,
+        construct_sequences: Sequence[str],
+        construct_positions: Sequence[Sequence[int]],
+    ) -> np.ndarray:
+        """Score requested construct positions 5..98; tags and mature 95 are gaps."""
+        if len(construct_sequences) != len(construct_positions):
+            raise ValueError("structure sequences and construct positions must align")
         outputs: list[np.ndarray] = []
         for start in range(0, len(construct_sequences), self.batch_size):
             batch = list(construct_sequences[start : start + self.batch_size])
+            batch_positions = list(construct_positions[start : start + self.batch_size])
             mature = [sequence[4:98] for sequence in batch]
             if any(len(sequence) != 94 for sequence in mature):
                 raise ValueError("structure scoring requires 99-aa constructs")
+            if any(
+                position < 4 or position >= 98
+                for positions in batch_positions
+                for position in positions
+            ):
+                raise ValueError("5OD1 only models construct positions 5..98")
             encoded = torch.tensor(
                 [[self._restype_to_int[residue] for residue in sequence] for sequence in mature],
                 dtype=torch.long,
@@ -224,7 +243,16 @@ class LigandMPNNScorer:
                 self.model, features, self._cat_neighbors_nodes
             )
             observed = torch.gather(log_probs, 2, encoded.unsqueeze(-1)).squeeze(-1)
-            outputs.append(observed.sum(dim=1).float().cpu().numpy())
+            totals = torch.zeros(len(batch), dtype=torch.float32, device=self.device)
+            for row, positions in enumerate(batch_positions):
+                if positions:
+                    modeled_positions = torch.as_tensor(
+                        [position - 4 for position in positions],
+                        dtype=torch.long,
+                        device=self.device,
+                    )
+                    totals[row] = observed[row, modeled_positions].sum()
+            outputs.append(totals.cpu().numpy())
         return np.concatenate(outputs).astype(np.float64)
 
 

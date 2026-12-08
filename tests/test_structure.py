@@ -46,9 +46,28 @@ def test_exact_structure_selections_retain_zinc_and_optionally_ts_analogue(tmp_p
 def test_structure_scores_are_variant_minus_parent_and_parent_is_zero():
     parent = reference_sequence("MID1sc10", construct=True)
     variant = parent[:10] + "A" + parent[11:]
-    scorer = lambda sequences: np.asarray([sum(map(ord, value)) for value in sequences])
+    scorer = lambda sequences, positions: np.asarray(
+        [sum(ord(sequence[position]) for position in selected) for sequence, selected in zip(sequences, positions)]
+    )
     scores = parent_relative_structure_score(
         [parent, variant], [parent, parent], scorer
     )
     assert scores[0, 0] == 0.0
     assert scores[1, 0] == ord(variant[10]) - ord(parent[10])
+
+
+def test_structure_scores_report_tag_and_mature_95_as_unmodelled_gaps():
+    parent = reference_sequence("MID1sc10", construct=True)
+    tag_variant = "A" + parent[1:]
+    terminal_variant = parent[:-1] + ("A" if parent[-1] != "A" else "C")
+    seen_positions = []
+
+    def scorer(sequences, positions):
+        seen_positions.extend(positions)
+        return np.zeros(len(sequences))
+
+    scores = parent_relative_structure_score(
+        [tag_variant, terminal_variant], [parent, parent], scorer
+    )
+    np.testing.assert_array_equal(scores, np.zeros((2, 1), dtype=np.float32))
+    assert seen_positions == [(), (), (), ()]
