@@ -213,7 +213,8 @@ mid1-ml/
     filters.py              the filter cascade and its instrumentation
     variant_stats.py        mutability, combinability, epistasis, coverage, additivity
     features/
-      descriptors.py        AAindex PCA, Rosetta energies
+      artifacts.py          keyed arrays, sequence indexes, provenance sidecars
+      descriptors.py        one-hot and frozen AAindex descriptors
       language_model.py     ESM-2 embeddings and pseudo-log-likelihood
     datasets.py             splits, single and paired dataset assembly
     models/                 one architecture per file
@@ -271,11 +272,6 @@ specific step plan.
   the former makes aggregate fitness inestimable and the latter raises `fitness_std`. The
   noise gate is therefore implemented for auditability but disabled in configuration.
 
-- Rosetta feature rows are aligned to the variant table **positionally**, with a round filter
-  whose sort key is hardcoded to `^r1_(\d+)$`. For r2 and r3 the extraction yields all-NaN
-  and the fallback is a lexicographic sort of the index strings, so rows do not correspond to
-  the variant order. The feature is unused in the headline results (`use_rosetta=False`) but
-  the path is live.
 - The suggestion enumerations differ between models. `mid13sc_point_mut_results_ct.csv` has
   1806 rows over 95 positions, which is correct. `mid13sc_point_mut_results_rr.csv` has 1882
   rows over 96 positions **including a position 0**, i.e. it enumerated into the `MAGS` tag.
@@ -320,6 +316,5 @@ Recorded so they are not lost between steps. Each becomes part of a later plan.
 | Fix the duplicated test pairs in the paired inference set | dataset step |
 | Introduce a validation split so model selection stops using the test set | training step |
 | Batch pseudo-log-likelihood generation, definition unchanged | feature step |
-| Fix Rosetta row alignment by joining on sequence rather than position | feature step |
 | Specify the CROSSFIT baseline method list | benchmark step |
 | Connect the 48-variant wet-lab validation to the suggestion rankings | validation step |

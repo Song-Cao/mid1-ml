@@ -1,0 +1,8 @@
+seed: 42
+
+definition_version: "1"
+aaindex_table: "configs/aaindex_georgiev_2009_standardized.csv"
+
+storage:
+  residue_dtype: "float16"
+  compute_dtype: "float32"
