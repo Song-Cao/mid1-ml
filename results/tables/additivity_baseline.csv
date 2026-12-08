@@ -1,0 +1,19 @@
+round,nham,n_multi_variants,n_complete_additive,slope,intercept,r_squared,spearman,status,analysis_convention
+r1,all,104,100,-0.0287618389741,1.74527271679,0.00114785916076,-0.0260426823964,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,2,92,91,0.0303022043044,1.58966936255,0.00115400152223,0.0599859053433,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,3,11,9,0.072364471263,3.59806180306,0.0183678656865,-0.0666666666667,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r1,5,1,0,,,,,insufficient_complete_variants,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,all,722,498,0.49905420555,0.734424352681,0.244179792557,0.48041098027,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,2,134,79,0.762822052305,0.390352114329,0.478759325609,0.67529211295,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,3,181,139,0.606274831825,0.466379445515,0.291377333651,0.539353858528,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,4,197,138,0.521340061934,0.908439006476,0.222473603616,0.45933345358,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,5,155,98,0.36873348172,0.615239650763,0.122229443099,0.326103449815,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,6,50,40,0.461352440832,1.2223650992,0.108015656198,0.243902439024,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r2,7,5,4,-1.06242137063,-2.83358213747,0.661521770744,-0.8,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,all,2998,2065,0.627717435404,-0.200362377324,0.386046825425,0.653648747949,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,2,732,494,0.840017227514,-0.155238056087,0.634142887059,0.803153310872,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,3,1231,769,0.705311463998,-0.0538781882504,0.522707508835,0.728515113453,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,4,788,592,0.558884147184,-0.228374647539,0.286382015335,0.562535415267,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,5,223,187,0.302829497423,-0.463591152706,0.0836264630267,0.389422990901,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,6,22,21,-0.0631563685808,-0.469751330552,0.0020729638522,0.101298701299,ok,fitness_estimable=True; tag_substitutions=0; mature positions 1..95
+r3,7,2,2,,,,,insufficient_complete_variants,fitness_estimable=True; tag_substitutions=0; mature positions 1..95

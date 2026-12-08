@@ -138,6 +138,10 @@ def create_run_directory(
 def current_git_commit(project_root: Optional[Path] = None) -> Optional[str]:
     """Return the current commit hash, or ``None`` when the project is not a Git worktree."""
 
+    supplied = os.environ.get("MID1_GIT_COMMIT")
+    if supplied:
+        return supplied
+
     root = PROJECT_ROOT if project_root is None else project_root
     result = subprocess.run(
         ["git", "rev-parse", "HEAD"],

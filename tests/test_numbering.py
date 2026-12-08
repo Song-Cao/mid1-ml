@@ -88,6 +88,19 @@ def test_parse_and_format_mutations() -> None:
         parse_mutation("G0A")
 
 
+def test_mutation_order_uses_position_as_primary_key() -> None:
+    mutations = [
+        Mutation("A", 69, "S"),
+        Mutation("W", 38, "V"),
+        Mutation("E", 6, "Q"),
+    ]
+    assert sorted(mutations) == [
+        Mutation("E", 6, "Q"),
+        Mutation("W", 38, "V"),
+        Mutation("A", 69, "S"),
+    ]
+
+
 def test_validation_panel_is_32_of_32_mature_and_0_of_32_construct() -> None:
     assert len(VALIDATION_PANEL_MUTATIONS) == 32
     assert len(set(VALIDATION_PANEL_MUTATIONS)) == 32

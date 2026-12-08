@@ -17,6 +17,14 @@ from pandas.api.types import (
     is_string_dtype,
 )
 
+from .numbering import format_mutations, parse_mutations, reference_sequence
+
+_ROUND_REFERENCE_CONSTRUCTS = {
+    "r1": reference_sequence("MID1sc10", construct=True, stop=True),
+    "r2": reference_sequence("MID1sc11", construct=True, stop=True),
+    "r3": reference_sequence("MID1sc12", construct=True, stop=True),
+}
+
 
 @dataclass(frozen=True)
 class ColumnSpec:
@@ -56,20 +64,26 @@ _VARIANT_SCHEMA: Dict[str, ColumnSpec] = {
     ),
     "round_id": ColumnSpec("str", "category", "evolution round: r1, r2, or r3"),
     "fitness_estimable": ColumnSpec(
-        "bool", "indicator", "whether the enrichment ratio is defined"
+        "bool", "indicator", "whether all three per-sort enrichment ratios are defined"
+    ),
+    "tag_substitutions": ColumnSpec(
+        "int", "substitutions", "differences from MAGS at construct positions 1 through 4"
     ),
 }
 
 VARIANT_SCHEMA: Mapping[str, ColumnSpec] = MappingProxyType(_VARIANT_SCHEMA)
 CANONICAL_COLUMNS: Tuple[str, ...] = tuple(VARIANT_SCHEMA)
 COUNT_COLUMNS = ("count_input", "count_sort1", "count_sort2", "count_sort3")
-FITNESS_COLUMNS = (
+PER_SORT_FITNESS_COLUMNS = (
     "fitness_sort1",
     "fitness_sort2",
     "fitness_sort3",
+)
+AGGREGATE_FITNESS_COLUMNS = (
     "fitness_average",
     "fitness_std",
 )
+FITNESS_COLUMNS = PER_SORT_FITNESS_COLUMNS + AGGREGATE_FITNESS_COLUMNS
 
 _LEGACY_ALIASES = {
     "aa_seq": "seq",
@@ -132,7 +146,7 @@ def validate(df: pd.DataFrame) -> None:
     invalid_sequences = ~df["seq"].map(_is_canonical_sequence)
     if invalid_sequences.any():
         raise SchemaValidationError(
-            f"seq must contain 99 residues beginning MAGS plus terminal '*'; "
+            f"seq must contain 99 standard residues plus one terminal '*'; "
             f"invalid rows: {_row_labels(df, invalid_sequences)}"
         )
 
@@ -153,18 +167,39 @@ def validate(df: pd.DataFrame) -> None:
         raise SchemaValidationError(
             f"nham must be in 0..95; invalid rows: {_row_labels(df, invalid_nham)}"
         )
-    invalid_wt = df["wt"] != df["nham"].eq(0)
+    invalid_tag_substitutions = (
+        (df["tag_substitutions"] < 0)
+        | (df["tag_substitutions"] > 4)
+        | (df["tag_substitutions"] != df["seq"].map(_tag_substitution_count))
+    )
+    if invalid_tag_substitutions.any():
+        raise SchemaValidationError(
+            "tag_substitutions must equal differences from MAGS at construct positions 1..4; "
+            f"invalid rows: {_row_labels(df, invalid_tag_substitutions)}"
+        )
+    invalid_wt = df["wt"] != (
+        df["nham"].eq(0) & df["tag_substitutions"].eq(0)
+    )
     if invalid_wt.any():
         raise SchemaValidationError(
-            "wt must be true exactly when nham is zero; invalid rows: "
+            "wt must be true exactly when nham and tag_substitutions are zero; invalid rows: "
             f"{_row_labels(df, invalid_wt)}"
+        )
+    invalid_wt_sequence = df["wt"] & df["seq"].ne(
+        df["round_id"].map(_ROUND_REFERENCE_CONSTRUCTS)
+    )
+    if invalid_wt_sequence.any():
+        raise SchemaValidationError(
+            "wt rows must be byte-identical to the round reference construct; invalid rows: "
+            f"{_row_labels(df, invalid_wt_sequence)}"
         )
 
     mutation_counts = df["mutations"].map(_mutation_count)
     malformed_mutations = mutation_counts < 0
     if malformed_mutations.any():
         raise SchemaValidationError(
-            "mutations must be empty or comma-separated mature-numbered substitutions; "
+            "mutations must be empty or position-sorted, comma-separated mature-numbered "
+            "substitutions; "
             f"invalid rows: {_row_labels(df, malformed_mutations)}"
         )
     inconsistent_nham = mutation_counts != df["nham"]
@@ -173,23 +208,33 @@ def validate(df: pd.DataFrame) -> None:
             f"nham does not equal the number of substitutions; invalid rows: "
             f"{_row_labels(df, inconsistent_nham)}"
         )
-
     numeric_fitness = df.loc[:, FITNESS_COLUMNS].to_numpy(dtype=float)
     if np.isinf(numeric_fitness).any():
         raise SchemaValidationError(
             "fitness columns may contain finite values or NaN, not infinity"
         )
-    non_estimable = ~df["fitness_estimable"]
-    invalid_non_estimable = non_estimable & df.loc[:, FITNESS_COLUMNS].notna().any(axis=1)
+    expected_estimable = df.loc[:, PER_SORT_FITNESS_COLUMNS].notna().all(axis=1)
+    invalid_estimability = df["fitness_estimable"] != expected_estimable
+    if invalid_estimability.any():
+        raise SchemaValidationError(
+            "fitness_estimable must be true exactly when all three per-sort fitness "
+            f"values are defined; invalid rows: {_row_labels(df, invalid_estimability)}"
+        )
+    non_estimable = ~expected_estimable
+    invalid_non_estimable = (
+        non_estimable & df.loc[:, AGGREGATE_FITNESS_COLUMNS].notna().any(axis=1)
+    )
     if invalid_non_estimable.any():
         raise SchemaValidationError(
-            "non-estimable rows must carry NaN in every fitness column; invalid rows: "
+            "non-estimable rows must carry NaN in aggregate fitness columns; invalid rows: "
             f"{_row_labels(df, invalid_non_estimable)}"
         )
-    invalid_estimable = df["fitness_estimable"] & df.loc[:, FITNESS_COLUMNS].isna().any(axis=1)
+    invalid_estimable = (
+        expected_estimable & df.loc[:, AGGREGATE_FITNESS_COLUMNS].isna().any(axis=1)
+    )
     if invalid_estimable.any():
         raise SchemaValidationError(
-            "estimable rows must define every fitness column; invalid rows: "
+            "estimable rows must define aggregate fitness columns; invalid rows: "
             f"{_row_labels(df, invalid_estimable)}"
         )
 
@@ -220,9 +265,17 @@ def adapt_legacy(df: pd.DataFrame, *, round_id: Optional[str] = None) -> pd.Data
         normalized["round_id"] = round_id
 
     if "mutations" in normalized:
-        normalized["mutations"] = normalized["mutations"].fillna("")
+        normalized["mutations"] = normalized["mutations"].fillna("").map(
+            _normalize_mutations
+        )
+    if "tag_substitutions" not in normalized and "seq" in normalized:
+        normalized["tag_substitutions"] = normalized["seq"].map(
+            _tag_substitution_count
+        )
     if "fitness_estimable" not in normalized and set(FITNESS_COLUMNS).issubset(normalized):
-        normalized["fitness_estimable"] = normalized.loc[:, FITNESS_COLUMNS].notna().all(axis=1)
+        normalized["fitness_estimable"] = (
+            normalized.loc[:, PER_SORT_FITNESS_COLUMNS].notna().all(axis=1)
+        )
 
     missing = [column for column in CANONICAL_COLUMNS if column not in normalized.columns]
     if missing:
@@ -257,7 +310,7 @@ def _coerce_canonical_dtypes(df: pd.DataFrame) -> None:
         df[column] = df[column].astype("string")
     for column in ("wt", "fitness_estimable"):
         df[column] = _coerce_boolean(df[column], column)
-    for column in (*COUNT_COLUMNS, "nham"):
+    for column in (*COUNT_COLUMNS, "nham", "tag_substitutions"):
         numeric = pd.to_numeric(df[column], errors="raise")
         if numeric.isna().any() or not np.equal(numeric, np.floor(numeric)).all():
             raise SchemaValidationError(f"{column} cannot be converted losslessly to integers")
@@ -285,11 +338,13 @@ def _is_canonical_sequence(value: object) -> bool:
     if not isinstance(value, str) or len(value) != 100:
         return False
     amino_acids = frozenset("ACDEFGHIKLMNPQRSTVWY")
-    return (
-        value.startswith("MAGS")
-        and value.endswith("*")
-        and set(value[:-1]).issubset(amino_acids)
-    )
+    return value.endswith("*") and set(value[:-1]).issubset(amino_acids)
+
+
+def _tag_substitution_count(value: object) -> int:
+    if not isinstance(value, str) or len(value) < 4:
+        return -1
+    return sum(observed != expected for observed, expected in zip(value[:4], "MAGS"))
 
 
 def _mutation_count(value: object) -> int:
@@ -303,7 +358,18 @@ def _mutation_count(value: object) -> int:
     if any(part[0] == part[-1] for part in parts):
         return -1
     positions = [int(re.search(r"\d+", part).group()) for part in parts]  # type: ignore[union-attr]
-    return len(parts) if len(positions) == len(set(positions)) else -1
+    if len(positions) != len(set(positions)) or positions != sorted(positions):
+        return -1
+    return len(parts)
+
+
+def _normalize_mutations(value: object) -> str:
+    if not isinstance(value, str):
+        raise SchemaValidationError("mutations must contain only strings")
+    try:
+        return format_mutations(sorted(parse_mutations(value)))
+    except ValueError as error:
+        raise SchemaValidationError(f"Invalid mutations value {value!r}: {error}") from error
 
 
 def _series_equal(left: pd.Series, right: pd.Series) -> bool:

@@ -33,12 +33,58 @@ fitness_average  float  mean over the three sorts; the regression target
 fitness_std      float  dispersion over the three sorts; the noise filter
 round_id         str    "r1" | "r2" | "r3"   <- new, add it
 fitness_estimable bool  False when the enrichment ratio is undefined (see report 00)
+tag_substitutions int   substitutions inside the 4-residue MAGS tag, 0..4
 ```
 
-No lower-bound, pseudocount or proxy fitness column exists. Where fitness is not estimable the
-fitness columns are `NaN` and stay `NaN`; `docs/reports/00_winner_retention.md` shows that no
-sort-internal ratio recovers a usable value and that a comparable-looking column would be
-actively misleading.
+No lower-bound, pseudocount or proxy fitness column exists.
+`docs/reports/00_winner_retention.md` shows that no sort-internal ratio recovers a usable
+value and that a comparable-looking column would be actively misleading.
+
+### Tag mutants
+
+Some full-length variants carry a substitution inside the `MAGS` tag: 11 rows in r1, 29 in r2
+and 79 in r3, each with exactly one tag substitution. The inherited pipeline **drops these
+substitutions silently** — such a variant is recorded with `nham = 0` and an empty `mutations`
+field, that is, filed as wild type despite differing from the reference. In r1 that produces
+11 rows claiming to be the parent with fitness between −2.44 and −5.54, while the true parent
+is 0 by construction.
+
+Neither excluding nor silently absorbing them is acceptable. Excluding discards 119 real
+measurements and breaks the inherited counts; absorbing them breaks the correspondence between
+`seq` and `mutations` that the schema asserts, and lets two different sequences share one
+mutation string.
+
+**Decision: retain and flag**, the same pattern used for the winners.
+
+- `seq` validity no longer requires the `MAGS` prefix. A canonical sequence is 100 characters,
+  terminating in `*`, with the first 99 all standard amino acids.
+- `tag_substitutions` counts differences from `MAGS` across construct positions 1–4.
+- `mutations` and `nham` stay **mature-only**, as in the inherited pipeline, so the mature
+  numbering convention is never violated and no mutation is written at a position that has no
+  mature coordinate.
+- The `wt` invariant becomes `wt == (nham == 0 and tag_substitutions == 0)`, which removes the
+  false wild-type rows.
+- Default handling downstream: tag mutants are **included** in model training, because they
+  are real sequences with real measurements and the embedding sees the full construct; they
+  are **excluded** from every mature-numbered positional analysis — mutability, combinability,
+  epistasis, coverage — because a tag position has no mature coordinate and including them
+  would double-count mature mutation sets. Each analysis states which convention it used.
+
+This restores the inherited counts exactly: 460 / 799 / 3255 after the length filter and
+424 / 746 / 3094 after the noise filter.
+
+One observation to quantify rather than assume: all 11 r1 tag mutants sampled carry negative
+fitness. If tag substitutions are systematically deleterious, the PelB remnant is not inert and
+that is worth a sentence in the dataset characterisation. Report the fitness distribution of
+tag mutants against non-tag mutants per round, and draw no conclusion beyond what it shows.
+
+### Estimability
+
+`fitness_estimable` is **True only when all three sorts are defined**. Where it is False,
+`fitness_average` and `fitness_std` are `NaN` and stay `NaN`; the per-sort columns retain
+whatever the estimator defined, because the filter cascade and the cross-sort consistency
+table are both computed from that per-sort pattern. The guarantee this preserves is the one
+that matters: no unreliable *aggregate* fitness reaches any analysis.
 
 Provide an adapter for the two legacy schemas (DiMSum-native `aa_seq`/`Nham_aa`/`fitness s1`,
 and the space-separated `fitness average`) so historical files can be read, normalised and
@@ -92,7 +138,13 @@ in `configs/data.yaml`.
 **Required outputs**
 
 - `data/processed/variant_data_{round}.csv` — post-filter, canonical schema, `round_id` set.
-- `data/processed/variant_data_unfiltered_{round}.csv` — pre-noise-filter, for before/after plots.
+- `data/processed/variant_data_unfiltered_{round}.csv` — **post-length-filter,
+  pre-noise-filter**, for the before/after noise plots. The canonical schema applies to this
+  file, so every row is a full 99-aa construct with a single terminal stop. QC figures that
+  need pre-length-filter rows — the sequence-length histogram and the stop-codon fitness
+  distribution — are generated inside `preprocess_fitness.py` from the in-memory merged frame
+  before canonicalisation, and no table of nonsense variants is written. This keeps the
+  canonical contract strict rather than admitting internal stop codons into it.
 - `results/tables/filter_funnel.csv`
 - `results/figures/fitness_average_distribution_{round}.png` — overlaid before and after the
   noise filter, in one panel per round.
@@ -118,14 +170,14 @@ dataset.** This question has been resolved ahead of this step; see
 
 - carry every variant with read evidence in any sort into `data/processed/`, with raw counts
   and `fitness_estimable`; nothing is silently dropped;
-- leave every fitness column `NaN` where the estimator is undefined; add no lower bound, no
-  pseudocount and no proxy score;
+- leave `fitness_average` and `fitness_std` as `NaN` where all three sorts are not defined,
+  while retaining any defined per-sort values; add no lower bound, pseudocount or proxy score;
 - training, evaluation, statistics and every figure with a fitness axis select on
   `fitness_estimable == True`, so no model behaviour or reported metric changes relative to
   the inherited pipeline;
 - assert in code that each round's parent is present with `fitness_average == 0` and
   `nham == 0`, that each round's winner is present in that round's final dataset, and that
-  every non-estimable row carries `NaN` in all fitness columns.
+  every non-estimable row carries `NaN` in both aggregate fitness columns.
 
 Expected result: MID1sc11 and MID1sc12 become present in r1 and r2 respectively as
 fitness-free flagged records, where previously they were absent entirely. They remain excluded
@@ -290,12 +342,15 @@ The step is complete when all of the following hold and are recorded in
 4. `schema.validate` passes on every file written under `data/processed/`.
 5. `scripts/statistics.py` runs for all three rounds and writes per-round outputs with no
    filename collisions.
-6. Each round's reference appears in its own round with `fitness_average == 0` and
+6. Tag-mutant counts are 11 / 29 / 79 for r1 / r2 / r3, the length filter yields
+   460 / 799 / 3255 and the noise filter 424 / 746 / 3094; no row has `wt == True` unless it
+   is byte-identical to that round's reference construct.
+7. Each round's reference appears in its own round with `fitness_average == 0` and
    `nham == 0`, and each round's winner appears in its own round's final dataset — MID1sc11 in
    r1 and MID1sc12 in r2 flagged `fitness_estimable == False` with `NaN` fitness, MID1sc13 in
    r3 estimable at `fitness_average == 8.666`.
-7. Re-running any script with the same config and seed reproduces byte-identical tables.
-8. No absolute path appears in any `.py`; no data file is staged for commit.
+8. Re-running any script with the same config and seed reproduces byte-identical tables.
+9. No absolute path appears in any `.py`; no data file is staged for commit.
 
 ## 7. Notes
 
