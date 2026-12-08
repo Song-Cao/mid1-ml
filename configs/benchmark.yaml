@@ -7,7 +7,8 @@ pair_distance_thresholds: [3, 5, 10, null]
 
 ridge_alphas: [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
 random_forest:
-  n_estimators: 500
+  n_estimators: 100
+  criterion: friedman_mse
   max_features: [0.33, 0.5, 1.0]
   min_samples_leaf: [1, 2]
 
