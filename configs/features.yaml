@@ -28,3 +28,25 @@ modal:
   weights_volume: "mid1-feature-weights"
   artifacts_volume: "mid1-feature-artifacts"
   timeout_seconds: 7200
+
+structure:
+  pdb_id: "5OD1"
+  source_url: "https://files.rcsb.org/download/5OD1.cif"
+  source_sha256: "9800195155522dd82f87d69a8136ac38592798b7b8441dce46239037197c1c3a"
+  chain: "A"
+  modeled_mature_positions: [1, 94]
+  explicit_gaps: [95]
+  selections:
+    ligandmpnn: ["protein", "ZN:A:101", "9RQ:A:102"]
+    ligandmpnn_no_ts: ["protein", "ZN:A:101"]
+    proteinmpnn: ["protein"]
+  ligandmpnn_repository: "https://github.com/dauparas/LigandMPNN.git"
+  ligandmpnn_revision: "26ec57ac976ade5379920dbd43c7f97a91cf82de"
+  checkpoints:
+    ligandmpnn: "ligandmpnn_v_32_010_25.pt"
+    proteinmpnn: "proteinmpnn_v_48_020.pt"
+  checkpoint_sha256:
+    ligandmpnn: "161cd264061fda9680cbb940255522ae42f2966c552d045d87913d9452a80970"
+    proteinmpnn: "c9cb4a671d79604111231f8dbfc7c590e06f1197453b7a6854ac6661a642f5bd"
+  score_batch_size: 64
+  cutoff_angstrom: 8.0
