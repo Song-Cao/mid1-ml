@@ -1,0 +1,5 @@
+arm,n_variants,improvement_over_measured_single_additivity_spearman,improvement_over_measured_single_additivity_spearman_ci_low,improvement_over_measured_single_additivity_spearman_ci_high,bootstrap_unit,bootstrap_iterations,status
+arm10_esm2_residue_ct,2065,0.5603336897964883,0.5256245161181745,0.591908705988621,variant,1000,
+arm1_onehot_ridge,2065,0.5339370117176586,0.5011175543663898,0.5670197155850295,variant,1000,
+arm8_esm2_residue_cnn,2065,0.5925660056908002,0.5618736293841625,0.6235561433699854,variant,1000,
+baseline_additive_null,2065,,,,variant,1000,not applicable: prediction equals measured-single additivity
