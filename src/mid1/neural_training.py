@@ -146,6 +146,7 @@ def train_contrastive(
     validation_rows: np.ndarray,
     *,
     max_distance: int | None,
+    group_ids: np.ndarray | None = None,
     use_first_fitness: bool,
     parameters: Mapping[str, float],
     maximum_epochs: int,
@@ -157,10 +158,10 @@ def train_contrastive(
 ) -> tuple[nn.Module, pd.DataFrame, float, int]:
     """Fit on globally shuffled within-training pairs and early-stop on validation pairs."""
     train_first, train_second = pair_index_arrays(
-        sequences, fitting_rows, max_distance=max_distance
+        sequences, fitting_rows, max_distance=max_distance, group_ids=group_ids
     )
     validation_first, validation_second = pair_index_arrays(
-        sequences, validation_rows, max_distance=max_distance
+        sequences, validation_rows, max_distance=max_distance, group_ids=group_ids
     )
     if not len(train_first) or not len(validation_first):
         raise ValueError("contrastive training requires fitting and validation pairs")

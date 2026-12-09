@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import pandas as pd
 
-from mid1.datasets import fold_rows, mutation_count_membership, pair_rows, random_kfold_membership
+from mid1.datasets import (
+    fold_rows,
+    mutation_count_membership,
+    pair_index_arrays,
+    pair_rows,
+    random_kfold_membership,
+)
 
 
 def _variants() -> pd.DataFrame:
@@ -44,3 +50,16 @@ def test_mutation_count_split_reuses_crossfit_semantics():
     split = mutation_count_membership(_variants(), 2)
     expected = [0 if value <= 2 else 1 for value in _variants().nham]
     assert split.tolist() == expected
+
+
+def test_pair_indices_can_be_restricted_to_within_round_groups():
+    sequences = _variants()["seq"].to_numpy()
+    groups = pd.Series(["r1"] * 5 + ["r2"] * 6).to_numpy()
+    first, second = pair_index_arrays(
+        sequences,
+        range(len(sequences)),
+        max_distance=None,
+        group_ids=groups,
+    )
+    assert len(first) == 5 * 4 // 2 + 6 * 5 // 2
+    assert (groups[first] == groups[second]).all()

@@ -101,11 +101,18 @@ def pair_index_arrays(
     rows: Iterable[int],
     *,
     max_distance: int | None,
+    group_ids: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return compact unordered pair-row arrays for one variant subset."""
+    """Return compact unordered pair rows, optionally restricted within groups."""
     selected = np.asarray(list(rows), dtype=np.int64)
     first_local, second_local = np.triu_indices(len(selected), k=1)
     first, second = selected[first_local], selected[second_local]
+    if group_ids is not None:
+        groups = np.asarray(group_ids)
+        if len(groups) != len(sequences):
+            raise ValueError("group_ids must align with sequences")
+        within_group = groups[first] == groups[second]
+        first, second = first[within_group], second[within_group]
     if max_distance is not None:
         stripped = [str(sequence).rstrip("*") for sequence in sequences]
         if any(len(sequence) != 99 for sequence in stripped):

@@ -201,6 +201,42 @@ def run_pair_sweep(git_commit: str) -> dict[str, object]:
     }
 
 
+@app.function(
+    image=image,
+    gpu="A100-80GB",
+    cpu=8,
+    memory=65536,
+    timeout=21600,
+    volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
+)
+def run_pooled_ablation(git_commit: str) -> dict[str, object]:
+    """Train arms 7 and 10 on pooled rounds against the unchanged r3 folds."""
+    import os
+    import sys
+    import time
+
+    os.environ["MID1_GIT_COMMIT"] = git_commit
+    sys.path.insert(0, str(CONTAINER / "src"))
+    os.chdir(CONTAINER)
+    started = time.perf_counter()
+    from mid1.pooled_training import train_pooled_contrastive_arms
+
+    output = train_pooled_contrastive_arms(
+        CONTAINER / "configs" / "benchmark.yaml",
+        FEATURES / "features",
+        OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
+        OUTPUTS / "pooled_round_ablation",
+    )
+    benchmark_volume.commit()
+    files = [path for path in output.rglob("*") if path.is_file()]
+    return {
+        "git_commit": git_commit,
+        "files": len(files),
+        "bytes": sum(path.stat().st_size for path in files),
+        "wall_clock_seconds": time.perf_counter() - started,
+    }
+
+
 @app.local_entrypoint()
 def main(mode: str = "gpu") -> None:
     """Launch the requested persistent benchmark worker."""
@@ -212,6 +248,8 @@ def main(mode: str = "gpu") -> None:
         result = run_gpu_arms.remote(GIT_COMMIT)
     elif mode == "pair_sweep":
         result = run_pair_sweep.remote(GIT_COMMIT)
+    elif mode == "pooled":
+        result = run_pooled_ablation.remote(GIT_COMMIT)
     else:
-        raise ValueError("mode must be cpu, gpu or pair_sweep")
+        raise ValueError("mode must be cpu, gpu, pair_sweep or pooled")
     print(json.dumps(result, indent=2, sort_keys=True))
