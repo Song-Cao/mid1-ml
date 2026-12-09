@@ -1,0 +1,45 @@
+seed: 42
+bootstrap_iterations: 1000
+rank_cutoff: 20
+matched_controls_per_variant: 1
+
+property_panel:
+  - pll_esm2
+  - if_loglik
+  - thermompnn_ddg
+  - mean_rsa
+  - min_distance_zn
+  - min_distance_ts
+  - fraction_helix
+  - delta_hydrophobicity
+  - delta_net_charge
+  - delta_sidechain_volume
+  - delta_helix_propensity
+  - position_mutability
+  - mean_substitution_fitness
+
+property_conventions:
+  hydrophobicity: "Kyte-Doolittle"
+  net_charge: "D/E=-1, K/R=+1, H=+0.1, all others=0"
+  sidechain_volume: "Zamyatnin residue volumes in cubic angstroms"
+  helix_propensity: "Chou-Fasman alpha-helix propensity"
+  rsa: "Shrake-Rupley residue SASA divided by Tien et al. maximum ASA"
+  secondary_structure: "PDB 5OD1 author HELIX annotations; all other modeled residues are loop"
+  position_mutability: "observed estimable r3 single substitutions divided by 19"
+  mean_substitution_fitness: "mean r3 fitness_average across estimable non-tag single mutants at the position"
+
+multiple_testing:
+  method: "Benjamini-Hochberg"
+  families: "within variant type and contrast across the predeclared property panel"
+
+model_scoring:
+  esm2_checkpoint: "facebook/esm2_t33_650M_UR50D"
+  pll_batch_size: 8
+  ligandmpnn_repository: "/tmp/LigandMPNN"
+  ligandmpnn_checkpoint: "/tmp/LigandMPNN/model_params/ligandmpnn_v_32_010_25.pt"
+  ligandmpnn_batch_size: 4
+
+tier2:
+  time_limit_minutes: 45
+  thermompnn_repository: "/tmp/ThermoMPNN"
+  thermompnn_ssm: "results/tables/suggestions/thermompnn_ssm.csv"

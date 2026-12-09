@@ -255,6 +255,34 @@ class LigandMPNNScorer:
             outputs.append(totals.cpu().numpy())
         return np.concatenate(outputs).astype(np.float64)
 
+    @torch.inference_mode()
+    def log_probabilities(self, construct_sequences: Sequence[str]) -> np.ndarray:
+        """Return amino-acid log probabilities with shape N by 94 by 21 for 5OD1."""
+        outputs: list[np.ndarray] = []
+        for start in range(0, len(construct_sequences), self.batch_size):
+            batch = list(construct_sequences[start : start + self.batch_size])
+            mature = [sequence[4:98] for sequence in batch]
+            if any(len(sequence) != 94 for sequence in mature):
+                raise ValueError("structure scoring requires 99-aa constructs")
+            encoded = torch.tensor(
+                [[self._restype_to_int[residue] for residue in sequence] for sequence in mature],
+                dtype=torch.long,
+                device=self.device,
+            )
+            features = _repeat_template(self.template, len(batch))
+            features["S"] = encoded
+            features["randn"] = torch.ones((len(batch), 94), device=self.device)
+            outputs.append(
+                _single_aa_log_probs_batch(
+                    self.model, features, self._cat_neighbors_nodes
+                ).float().cpu().numpy()
+            )
+        return np.concatenate(outputs, axis=0).astype(np.float32)
+
+    def residue_index(self, amino_acid: str) -> int:
+        """Return the model vocabulary index for one standard amino acid."""
+        return int(self._restype_to_int[amino_acid])
+
 
 def _repeat_template(template: Mapping[str, object], batch_size: int) -> dict[str, object]:
     repeated: dict[str, object] = {}

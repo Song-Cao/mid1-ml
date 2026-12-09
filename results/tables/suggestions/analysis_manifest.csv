@@ -1,0 +1,14 @@
+field,value
+single_candidate_rows,1805
+ridge_tag_candidates_dropped,76
+multi_intersection_rows,104
+suggested_rows,48
+position_95_structure_gap,True
+property_panel,"pll_esm2,if_loglik,thermompnn_ddg,mean_rsa,min_distance_zn,min_distance_ts,fraction_helix,delta_hydrophobicity,delta_net_charge,delta_sidechain_volume,delta_helix_propensity,position_mutability,mean_substitution_fitness"
+model_scores_skipped,False
+selection_group_multi_consensus,1
+selection_group_multi_ct_only,12
+selection_group_multi_ridge_only,11
+selection_group_single_consensus,8
+selection_group_single_ct_only,8
+selection_group_single_ridge_only,8
