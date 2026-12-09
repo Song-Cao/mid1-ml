@@ -30,11 +30,11 @@ from mid1.models.neural import CTContrastive, DifferenceMLP, MLPRegressor, Resid
 from mid1.neural_training import (
     absolute_predict,
     contrastive_predict,
-    epoch_bound,
     fit_absolute_epochs,
     fit_contrastive_epochs,
     internal_variant_split,
     selected_epoch,
+    stopping_bound,
     train_absolute,
     train_contrastive,
 )
@@ -431,7 +431,7 @@ def train_gpu_arms(
                         "round_id": "r3",
                         "fold": fold,
                         "selected_epoch": int(resumed_history["selected_epoch"].iloc[0]),
-                        "selection_bound": str(resumed_history["selection_bound"].iloc[0]),
+                        "stopping_bound": str(resumed_history["stopping_bound"].iloc[0]),
                     }
                 )
                 if objective == "contrastive":
@@ -590,8 +590,8 @@ def train_gpu_arms(
                         }
                     )
                 pair_predictions.append(pair_frame)
-            bound = epoch_bound(
-                best_epoch,
+            bound = stopping_bound(
+                selection_history,
                 minimum_epochs=int(neural["minimum_epochs"]),
                 maximum_epochs=int(neural["maximum_epochs"]),
             )
@@ -601,7 +601,7 @@ def train_gpu_arms(
                     "round_id": "r3",
                     "fold": fold,
                     "selected_epoch": best_epoch,
-                    "selection_bound": bound,
+                    "stopping_bound": bound,
                 }
             )
             fold_histories = []
@@ -615,7 +615,7 @@ def train_gpu_arms(
                 history["fold"] = fold
                 history["phase"] = phase
                 history["selected_epoch"] = best_epoch
-                history["selection_bound"] = bound
+                history["stopping_bound"] = bound
                 if objective == "contrastive":
                     history["eligible_training_pairs"] = pair_count
                 fold_histories.append(history)

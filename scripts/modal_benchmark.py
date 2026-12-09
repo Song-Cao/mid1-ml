@@ -118,7 +118,7 @@ def run_cpu_arms(git_commit: str) -> dict[str, object]:
     gpu="A100-80GB",
     cpu=8,
     memory=65536,
-    timeout=21600,
+    timeout=86400,
     retries=2,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
@@ -163,7 +163,7 @@ def run_gpu_arms(git_commit: str) -> dict[str, object]:
     gpu="A100-80GB",
     cpu=8,
     memory=65536,
-    timeout=21600,
+    timeout=86400,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_pair_sweep(git_commit: str) -> dict[str, object]:
@@ -210,7 +210,7 @@ def run_pair_sweep(git_commit: str) -> dict[str, object]:
     gpu="A100-80GB",
     cpu=8,
     memory=65536,
-    timeout=21600,
+    timeout=86400,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_pooled_ablation(git_commit: str) -> dict[str, object]:
@@ -246,7 +246,7 @@ def run_pooled_ablation(git_commit: str) -> dict[str, object]:
     gpu="A100-80GB",
     cpu=8,
     memory=65536,
-    timeout=21600,
+    timeout=86400,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_esmc_cnn(git_commit: str) -> dict[str, object]:

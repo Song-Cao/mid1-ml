@@ -40,6 +40,6 @@ def test_epistasis_capture_reports_variant_bootstrap_interval():
     assert summary.loc[0, "bootstrap_unit"] == "variant"
     assert summary.loc[0, "n_variants"] == 4
     assert (
-        summary.loc[0, "epistasis_spearman_ci_low"]
-        <= summary.loc[0, "epistasis_spearman"]
+        summary.loc[0, "improvement_over_measured_single_additivity_spearman_ci_low"]
+        <= summary.loc[0, "improvement_over_measured_single_additivity_spearman"]
     )

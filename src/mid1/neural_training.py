@@ -252,12 +252,15 @@ def selected_epoch(history: pd.DataFrame) -> int:
     return int(history.loc[history["validation_loss"].idxmin(), "epoch"])
 
 
-def epoch_bound(selected: int, *, minimum_epochs: int, maximum_epochs: int) -> str:
-    """Classify whether epoch selection reached the configured floor or ceiling."""
-    if selected <= minimum_epochs:
-        return "floor"
-    if selected >= maximum_epochs:
+def stopping_bound(
+    history: pd.DataFrame, *, minimum_epochs: int, maximum_epochs: int
+) -> str:
+    """Classify whether the stopping epoch was constrained by a configured bound."""
+    stopping_epoch = int(history["epoch"].max())
+    if stopping_epoch >= maximum_epochs:
         return "ceiling"
+    if stopping_epoch == minimum_epochs + 1:
+        return "floor"
     return "interior"
 
 

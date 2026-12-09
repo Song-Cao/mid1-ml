@@ -17,10 +17,10 @@ from mid1.models.baselines import fit_ridge
 from mid1.models.neural import ResidueCNN
 from mid1.neural_training import (
     absolute_predict,
-    epoch_bound,
     fit_absolute_epochs,
     internal_variant_split,
     selected_epoch,
+    stopping_bound,
     train_absolute,
 )
 from mid1.utils import (
@@ -247,14 +247,14 @@ def train_esmc_residue_cnn(
                 records, test_rows, prediction, fold=fold, arm="arm8_esmc_residue_cnn",
             )
         )
-        bound = epoch_bound(
-            best_epoch,
+        bound = stopping_bound(
+            selection_history,
             minimum_epochs=int(neural["minimum_epochs"]),
             maximum_epochs=int(neural["maximum_epochs"]),
         )
         epoch_selections.append(
             {"arm": "arm8_esmc_residue_cnn", "round_id": "r3", "fold": fold,
-             "selected_epoch": best_epoch, "selection_bound": bound}
+             "selected_epoch": best_epoch, "stopping_bound": bound}
         )
         for phase, phase_history in (
             ("selection", selection_history), ("full_fold_refit", refit_history)
@@ -265,7 +265,7 @@ def train_esmc_residue_cnn(
             history["arm"] = "arm8_esmc_residue_cnn"
             history["phase"] = phase
             history["selected_epoch"] = best_epoch
-            history["selection_bound"] = bound
+            history["stopping_bound"] = bound
             histories.append(history)
         torch.save(model.state_dict(), output / f"arm8_esmc_residue_cnn_fold{fold}.pt")
     parent = _prediction_frame(

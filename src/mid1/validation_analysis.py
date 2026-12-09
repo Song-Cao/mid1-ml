@@ -97,9 +97,9 @@ def epistasis_capture(
             {
                 "arm": arm,
                 "n_variants": len(group),
-                "epistasis_spearman": interval["estimate"],
-                "epistasis_spearman_ci_low": interval["ci_low"],
-                "epistasis_spearman_ci_high": interval["ci_high"],
+                "improvement_over_measured_single_additivity_spearman": interval["estimate"],
+                "improvement_over_measured_single_additivity_spearman_ci_low": interval["ci_low"],
+                "improvement_over_measured_single_additivity_spearman_ci_high": interval["ci_high"],
                 "bootstrap_unit": "variant",
                 "bootstrap_iterations": iterations,
             }

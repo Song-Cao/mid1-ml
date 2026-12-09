@@ -218,12 +218,12 @@ def _evaluate_stored_predictions(
                     {
                         "arm": "baseline_additive_null",
                         "n_variants": details["seq"].nunique(),
-                        "epistasis_spearman": np.nan,
-                        "epistasis_spearman_ci_low": np.nan,
-                        "epistasis_spearman_ci_high": np.nan,
+                        "improvement_over_measured_single_additivity_spearman": np.nan,
+                        "improvement_over_measured_single_additivity_spearman_ci_low": np.nan,
+                        "improvement_over_measured_single_additivity_spearman_ci_high": np.nan,
                         "bootstrap_unit": "variant",
                         "bootstrap_iterations": int(config["bootstrap_iterations"]),
-                        "status": "not applicable: predicted epistasis is zero by construction",
+                        "status": "not applicable: prediction equals measured-single additivity",
                     }
                 ]
             ),

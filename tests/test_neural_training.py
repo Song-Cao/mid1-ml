@@ -5,9 +5,9 @@ import torch
 
 from mid1.neural_training import (
     _pair_epoch_slices,
-    epoch_bound,
     fit_absolute_epochs,
     selected_epoch,
+    stopping_bound,
     train_absolute,
 )
 
@@ -38,7 +38,7 @@ def test_absolute_early_stopping_break_is_gated_by_minimum_epochs():
     )
     assert history["epoch"].tolist() == [1, 2, 3, 4]
     assert selected_epoch(history) == 1
-    assert epoch_bound(1, minimum_epochs=3, maximum_epochs=20) == "floor"
+    assert stopping_bound(history, minimum_epochs=3, maximum_epochs=20) == "floor"
 
 
 def test_pair_epoch_cycle_is_disjoint_complete_and_deterministic():

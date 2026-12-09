@@ -15,10 +15,10 @@ from mid1.features.pipeline import load_feature_records
 from mid1.models.neural import CTContrastive, DifferenceMLP
 from mid1.neural_training import (
     contrastive_predict,
-    epoch_bound,
     fit_contrastive_epochs,
     internal_variant_split,
     selected_epoch,
+    stopping_bound,
     train_contrastive,
 )
 from mid1.pair_sweep import _mean_anchor
@@ -164,14 +164,14 @@ def train_pooled_contrastive_arms(
                 seed=seed + fold,
                 device=device,
             )
-            bound = epoch_bound(
-                best_epoch,
+            bound = stopping_bound(
+                selection_history,
                 minimum_epochs=int(neural["minimum_epochs"]),
                 maximum_epochs=int(neural["maximum_epochs"]),
             )
             epoch_selections.append(
                 {"arm": arm, "round_id": "r1+r2+r3", "fold": fold,
-                 "selected_epoch": best_epoch, "selection_bound": bound}
+                 "selected_epoch": best_epoch, "stopping_bound": bound}
             )
             for phase, phase_history in (
                 ("selection", selection_history), ("full_fold_refit", refit_history)
@@ -182,7 +182,7 @@ def train_pooled_contrastive_arms(
                 history["fold"] = fold
                 history["phase"] = phase
                 history["selected_epoch"] = best_epoch
-                history["selection_bound"] = bound
+                history["stopping_bound"] = bound
                 history["eligible_training_pairs"] = pair_count
                 histories.append(history)
             torch.save(model.state_dict(), output / f"{arm}_fold{fold}.pt")

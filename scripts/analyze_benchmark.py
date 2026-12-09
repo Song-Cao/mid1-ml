@@ -78,6 +78,21 @@ def assemble(
         top_k=tuple(config["top_k"]),
     )
     headline.to_csv(PATHS.results / "tables" / "benchmark_main.csv", index=False)
+    headline[
+        [
+            "arm",
+            "n_variants",
+            "spearman",
+            "spearman_ci_low",
+            "spearman_ci_high",
+            "precision_at_50",
+            "precision_at_50_ci_low",
+            "precision_at_50_ci_high",
+            "precision_above_reference",
+            "precision_above_reference_ci_low",
+            "precision_above_reference_ci_high",
+        ]
+    ].to_csv(PATHS.results / "tables" / "benchmark_top_ranking.csv", index=False)
     anchor_predictions = pd.concat(
         [
             gpu.loc[
@@ -235,7 +250,7 @@ def _persist_training_diagnostics(history_path: Path) -> None:
         PATHS.results / "tables" / "neural_training_history.csv", index=False
     )
     selected_columns = [
-        "arm", "round_id", "fold", "selected_epoch", "selection_bound"
+        "arm", "round_id", "fold", "selected_epoch", "stopping_bound"
     ]
     history[selected_columns].drop_duplicates().sort_values(
         ["arm", "fold"]
