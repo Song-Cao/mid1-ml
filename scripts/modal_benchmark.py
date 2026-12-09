@@ -142,9 +142,57 @@ def run_gpu_arms(git_commit: str) -> dict[str, object]:
     output = module.train_gpu_arms(
         str(CONTAINER / "configs" / "benchmark.yaml"),
         str(OUTPUTS / "benchmark_gpu_arms"),
+        persist=benchmark_volume.commit,
     )
     benchmark_volume.commit()
     files = [path for path in output.rglob("*") if path.is_file()]
+    return {
+        "git_commit": git_commit,
+        "files": len(files),
+        "bytes": sum(path.stat().st_size for path in files),
+        "wall_clock_seconds": time.perf_counter() - started,
+    }
+
+
+@app.function(
+    image=image,
+    gpu="A100-80GB",
+    cpu=8,
+    memory=65536,
+    timeout=21600,
+    volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
+)
+def run_pair_sweep(git_commit: str) -> dict[str, object]:
+    """Run the four arm-7 pair-distance settings in one follow-up GPU session."""
+    import os
+    import sys
+    import time
+
+    os.environ["MID1_GIT_COMMIT"] = git_commit
+    sys.path.insert(0, str(CONTAINER / "src"))
+    os.chdir(CONTAINER)
+    started = time.perf_counter()
+    from mid1.pair_sweep import train_ct_without_fitness, train_pair_distance_sweep
+
+    output = train_pair_distance_sweep(
+        CONTAINER / "configs" / "benchmark.yaml",
+        FEATURES / "features",
+        OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
+        OUTPUTS / "pair_distance_sweep",
+    )
+    ct_output = train_ct_without_fitness(
+        CONTAINER / "configs" / "benchmark.yaml",
+        FEATURES / "features",
+        OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
+        OUTPUTS / "ct_without_fitness",
+    )
+    benchmark_volume.commit()
+    files = [
+        path
+        for root in (output, ct_output)
+        for path in root.rglob("*")
+        if path.is_file()
+    ]
     return {
         "git_commit": git_commit,
         "files": len(files),
@@ -162,6 +210,8 @@ def main(mode: str = "gpu") -> None:
         result = run_cpu_arms.remote(GIT_COMMIT)
     elif mode == "gpu":
         result = run_gpu_arms.remote(GIT_COMMIT)
+    elif mode == "pair_sweep":
+        result = run_pair_sweep.remote(GIT_COMMIT)
     else:
-        raise ValueError("mode must be cpu or gpu")
+        raise ValueError("mode must be cpu, gpu or pair_sweep")
     print(json.dumps(result, indent=2, sort_keys=True))
