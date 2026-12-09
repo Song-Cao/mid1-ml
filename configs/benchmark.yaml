@@ -3,7 +3,10 @@ n_folds: 5
 bootstrap_iterations: 1000
 confidence_level: 0.95
 top_k: [10, 20, 50]
+stability_top_n: [10, 20, 50, 100]
+stability_seeds: [42, 43, 44, 45, 46]
 pair_distance_thresholds: [3, 5, 10, null]
+external_validation_workbook: "~/Downloads/Mid1/01_experiments/20261021-first-24-mid1sc13-variants/linear_rates_per_replicate.xlsx"
 
 ridge_alphas: [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
 random_forest:

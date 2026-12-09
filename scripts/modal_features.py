@@ -13,13 +13,17 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTAINER_ROOT = Path("/workspace/mid1")
 ARTIFACT_ROOT = Path("/artifacts")
 LOCAL_GIT_COMMIT = (
-    subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+    subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True
+    ).strip()
     if modal.is_local()
     else None
 )
 
 app = modal.App("mid1-features")
-artifacts_volume = modal.Volume.from_name("mid1-feature-artifacts", create_if_missing=True)
+artifacts_volume = modal.Volume.from_name(
+    "mid1-feature-artifacts", create_if_missing=True
+)
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -65,6 +69,15 @@ image = image.add_local_file(
     str(CONTAINER_ROOT / "data" / "structures" / "5OD1.cif"),
     copy=True,
 )
+external_candidates = (
+    REPO_ROOT / "results" / "tables" / "external_validation_candidates.csv"
+)
+if external_candidates.exists():
+    image = image.add_local_file(
+        external_candidates,
+        str(CONTAINER_ROOT / "results" / "tables" / external_candidates.name),
+        copy=True,
+    )
 
 
 @app.function(
@@ -136,7 +149,11 @@ def refresh_zero_shot_scores(git_commit: str) -> dict[str, object]:
     sys.path.insert(0, str(CONTAINER_ROOT / "src"))
     os.chdir(CONTAINER_ROOT)
     from crossfit.modal_provenance import verify_staged_inputs
-    from crossfit.modal_runtime import attach_artifact_volume, run_script, write_session_manifest
+    from crossfit.modal_runtime import (
+        attach_artifact_volume,
+        run_script,
+        write_session_manifest,
+    )
 
     input_gate = verify_staged_inputs(CONTAINER_ROOT)
     features = attach_artifact_volume(CONTAINER_ROOT, ARTIFACT_ROOT)
@@ -178,6 +195,46 @@ def refresh_zero_shot_scores(git_commit: str) -> dict[str, object]:
     }
 
 
+@app.function(
+    image=image,
+    gpu="A100-40GB",
+    memory=32768,
+    timeout=3600,
+    volumes={str(ARTIFACT_ROOT): artifacts_volume},
+)
+def generate_external_validation_features(git_commit: str) -> dict[str, object]:
+    """Generate the 24 arbitrary-sequence ESM-2 mean features and terminate."""
+    import sys
+
+    os.environ["MID1_ENVIRONMENT"] = "modal"
+    os.environ["MID1_GIT_COMMIT"] = git_commit
+    sys.path.insert(0, str(CONTAINER_ROOT / "src"))
+    os.chdir(CONTAINER_ROOT)
+    from crossfit.modal_runtime import attach_artifact_volume, run_script
+
+    features = attach_artifact_volume(CONTAINER_ROOT, ARTIFACT_ROOT)
+    run_script(
+        CONTAINER_ROOT,
+        "generate_validation_features.py",
+        [
+            "--candidates",
+            str(
+                CONTAINER_ROOT
+                / "results"
+                / "tables"
+                / "external_validation_candidates.csv"
+            ),
+        ],
+    )
+    outputs = sorted(features.glob("external_first24_mean_esm2.*"))
+    artifacts_volume.commit()
+    return {
+        "feature_files": len(outputs),
+        "feature_bytes": sum(path.stat().st_size for path in outputs),
+        "git_commit": git_commit,
+    }
+
+
 @app.local_entrypoint()
 def main(mode: str = "all") -> None:
     """Launch the one GPU session and print its persisted result."""
@@ -187,6 +244,8 @@ def main(mode: str = "all") -> None:
         result = run_all_features.remote(LOCAL_GIT_COMMIT)
     elif mode == "scores":
         result = refresh_zero_shot_scores.remote(LOCAL_GIT_COMMIT)
+    elif mode == "external":
+        result = generate_external_validation_features.remote(LOCAL_GIT_COMMIT)
     else:
-        raise ValueError("mode must be 'all' or 'scores'")
+        raise ValueError("mode must be 'all', 'scores' or 'external'")
     print(json.dumps(result, indent=2, sort_keys=True))
