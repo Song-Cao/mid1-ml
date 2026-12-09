@@ -17,7 +17,10 @@ from mid1.models.baselines import fit_ridge
 from mid1.models.neural import ResidueCNN
 from mid1.neural_training import (
     absolute_predict,
+    epoch_bound,
+    fit_absolute_epochs,
     internal_variant_split,
+    selected_epoch,
     train_absolute,
 )
 from mid1.utils import (
@@ -175,6 +178,7 @@ def train_esmc_residue_cnn(
     output.mkdir(parents=True, exist_ok=True)
     frames: list[pd.DataFrame] = []
     histories: list[pd.DataFrame] = []
+    epoch_selections: list[dict[str, object]] = []
     for fold in range(int(config["n_folds"])):
         torch.manual_seed(seed + fold)
         training_rows, test_rows = fold_rows(membership, fold)
@@ -184,20 +188,39 @@ def train_esmc_residue_cnn(
             validation_fraction=0.2,
             seed=seed + fold,
         )
-        model = ResidueCNN(
+        selection_model = ResidueCNN(
             features.shape[-1],
             int(parameters["hidden_dim"]),
             float(parameters["dropout"]),
         )
-        model, history, _ = train_absolute(
-            model,
+        _, selection_history, _ = train_absolute(
+            selection_model,
             features,
             targets,
             fitting,
             validation,
             parameters=parameters,
             maximum_epochs=int(neural["maximum_epochs"]),
+            minimum_epochs=int(neural["minimum_epochs"]),
             patience=int(neural["patience"]),
+            batch_size=int(neural["batch_size"]),
+            seed=seed + fold,
+            device=device,
+        )
+        best_epoch = selected_epoch(selection_history)
+        torch.manual_seed(seed + fold)
+        model = ResidueCNN(
+            features.shape[-1],
+            int(parameters["hidden_dim"]),
+            float(parameters["dropout"]),
+        )
+        model, refit_history = fit_absolute_epochs(
+            model,
+            features,
+            targets,
+            training_rows,
+            parameters=parameters,
+            epochs=best_epoch,
             batch_size=int(neural["batch_size"]),
             seed=seed + fold,
             device=device,
@@ -224,9 +247,26 @@ def train_esmc_residue_cnn(
                 records, test_rows, prediction, fold=fold, arm="arm8_esmc_residue_cnn",
             )
         )
-        history["fold"] = fold
-        history["arm"] = "arm8_esmc_residue_cnn"
-        histories.append(history)
+        bound = epoch_bound(
+            best_epoch,
+            minimum_epochs=int(neural["minimum_epochs"]),
+            maximum_epochs=int(neural["maximum_epochs"]),
+        )
+        epoch_selections.append(
+            {"arm": "arm8_esmc_residue_cnn", "round_id": "r3", "fold": fold,
+             "selected_epoch": best_epoch, "selection_bound": bound}
+        )
+        for phase, phase_history in (
+            ("selection", selection_history), ("full_fold_refit", refit_history)
+        ):
+            history = phase_history.copy()
+            history["fold"] = fold
+            history["round_id"] = "r3"
+            history["arm"] = "arm8_esmc_residue_cnn"
+            history["phase"] = phase
+            history["selected_epoch"] = best_epoch
+            history["selection_bound"] = bound
+            histories.append(history)
         torch.save(model.state_dict(), output / f"arm8_esmc_residue_cnn_fold{fold}.pt")
     parent = _prediction_frame(
         records,
@@ -242,6 +282,7 @@ def train_esmc_residue_cnn(
     pd.concat(histories, ignore_index=True).to_csv(
         output / "epoch_metrics.csv", index=False
     )
+    pd.DataFrame(epoch_selections).to_csv(output / "selected_epochs.csv", index=False)
     (output / "selected_hyperparameters.json").write_text(
         json.dumps(parameters, indent=2, sort_keys=True) + "\n"
     )

@@ -216,7 +216,62 @@ def assemble(
     contrastive_pair_metrics(pair_comparison).to_csv(
         PATHS.results / "tables" / "contrastive_pair_metrics.csv", index=False
     )
+    _persist_training_diagnostics(gpu_predictions_path.parent / "epoch_metrics.csv")
     _plot_headline(headline)
+
+
+def _persist_training_diagnostics(history_path: Path) -> None:
+    """Commit primary-arm epoch histories and one convergence plot per arm."""
+    history = pd.read_csv(history_path)
+    required = [
+        "arm", "round_id", "fold", "epoch", "train_loss", "validation_loss",
+        "pairs_seen",
+    ]
+    missing = set(required) - set(history.columns)
+    if missing:
+        raise ValueError(f"neural history lacks required columns: {sorted(missing)}")
+    ordered = required + [column for column in history.columns if column not in required]
+    history[ordered].to_csv(
+        PATHS.results / "tables" / "neural_training_history.csv", index=False
+    )
+    selected_columns = [
+        "arm", "round_id", "fold", "selected_epoch", "selection_bound"
+    ]
+    history[selected_columns].drop_duplicates().sort_values(
+        ["arm", "fold"]
+    ).to_csv(PATHS.results / "tables" / "neural_selected_epochs.csv", index=False)
+
+    output = PATHS.results / "figures" / "neural_training"
+    output.mkdir(parents=True, exist_ok=True)
+    for arm, arm_history in history.groupby("arm", sort=True):
+        figure, axes = plt.subplots(1, 2, figsize=(11, 4), sharex=False)
+        selection = arm_history.loc[arm_history["phase"].eq("selection")]
+        refit = arm_history.loc[arm_history["phase"].eq("full_fold_refit")]
+        for fold, fold_history in selection.groupby("fold", sort=True):
+            axes[0].plot(
+                fold_history["epoch"], fold_history["train_loss"],
+                alpha=0.65, label=f"fold {fold} train",
+            )
+            axes[0].plot(
+                fold_history["epoch"], fold_history["validation_loss"],
+                alpha=0.65, linestyle="--", label=f"fold {fold} validation",
+            )
+        for fold, fold_history in refit.groupby("fold", sort=True):
+            axes[1].plot(
+                fold_history["epoch"], fold_history["train_loss"],
+                alpha=0.75, label=f"fold {fold}",
+            )
+        axes[0].set_title("Internal-reserve epoch selection")
+        axes[1].set_title("Full-fold refit")
+        for axis in axes:
+            axis.set_xlabel("Epoch")
+            axis.set_ylabel("MSE loss")
+            axis.set_yscale("log")
+        axes[1].legend(fontsize=7, ncol=2)
+        figure.suptitle(arm)
+        figure.tight_layout()
+        figure.savefig(output / f"{arm}.png", dpi=200)
+        plt.close(figure)
 
 
 def _plot_headline(headline: pd.DataFrame) -> None:

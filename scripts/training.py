@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 from typing import Callable
@@ -29,7 +30,11 @@ from mid1.models.neural import CTContrastive, DifferenceMLP, MLPRegressor, Resid
 from mid1.neural_training import (
     absolute_predict,
     contrastive_predict,
+    epoch_bound,
+    fit_absolute_epochs,
+    fit_contrastive_epochs,
     internal_variant_split,
+    selected_epoch,
     train_absolute,
     train_contrastive,
 )
@@ -197,7 +202,7 @@ def _select_neural_parameters(
     membership: pd.DataFrame,
     config: dict[str, object],
     device: torch.device,
-) -> tuple[dict[str, object], pd.DataFrame]:
+) -> tuple[dict[str, object], pd.DataFrame, pd.DataFrame]:
     """Select one neural configuration on fold 1 training variants only."""
     seed = int(config["seed"])
     neural = config["neural"]
@@ -211,8 +216,14 @@ def _select_neural_parameters(
     )
     targets = records["fitness_average"].to_numpy(dtype=np.float32)
     sequences = records["seq"].astype(str).to_numpy()
-    grid = neural["ct_grid"] if arm == "arm10_esm2_residue_ct" else neural["grid"]
+    if arm == "arm10_esm2_residue_ct":
+        grid = neural["ct_grid"]
+    elif arm == "arm5_esm2_mean_mlp":
+        grid = [*neural["grid"], *neural["mlp_grid_extension"]]
+    else:
+        grid = neural["grid"]
     rows = []
+    histories = []
     best: tuple[float, dict[str, object]] | None = None
     for grid_index, candidate_raw in enumerate(grid):
         candidate = dict(candidate_raw)
@@ -227,6 +238,7 @@ def _select_neural_parameters(
                 validation,
                 parameters=candidate,
                 maximum_epochs=int(neural["maximum_epochs"]),
+                minimum_epochs=int(neural["minimum_epochs"]),
                 patience=int(neural["patience"]),
                 batch_size=int(neural["batch_size"]),
                 seed=seed,
@@ -245,6 +257,7 @@ def _select_neural_parameters(
                 use_first_fitness=True,
                 parameters=candidate,
                 maximum_epochs=int(neural["maximum_epochs"]),
+                minimum_epochs=int(neural["minimum_epochs"]),
                 patience=int(neural["patience"]),
                 batch_size=int(neural["batch_size"]),
                 pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
@@ -260,10 +273,13 @@ def _select_neural_parameters(
                 **candidate,
             }
         )
+        history["arm"] = arm
+        history["grid_index"] = grid_index
+        histories.append(history)
         if best is None or loss < best[0]:
             best = (loss, candidate)
     assert best is not None
-    return best[1], pd.DataFrame(rows)
+    return best[1], pd.DataFrame(rows), pd.concat(histories, ignore_index=True)
 
 
 def _mean_anchor_prediction(
@@ -345,6 +361,10 @@ def train_gpu_arms(
     neural = config["neural"]
     output = Path(output_root)
     output.mkdir(parents=True, exist_ok=True)
+    resolved_path = output / "resolved_config.json"
+    if resolved_path.exists() and json.loads(resolved_path.read_text()) != config:
+        shutil.rmtree(output)
+        output.mkdir(parents=True, exist_ok=True)
     selected_path = output / "selected_hyperparameters.json"
     grid_path = output / "hyperparameter_grid.csv"
     if selected_path.exists() and grid_path.exists():
@@ -353,19 +373,24 @@ def train_gpu_arms(
     else:
         selected = {}
         grids = []
+        grid_histories = []
         for arm, block in (
             ("arm5_esm2_mean_mlp", "mean"),
             ("arm8_esm2_residue_cnn", "residue"),
             ("arm10_esm2_residue_ct", "residue"),
         ):
             print(f"selecting hyperparameters for {arm}", flush=True)
-            selected[arm], grid = _select_neural_parameters(
+            selected[arm], grid, grid_history = _select_neural_parameters(
                 arm, features[block], records, membership, config, device
             )
             grids.append(grid)
+            grid_histories.append(grid_history)
         selected["arm7_esm2_mean_contrastive"] = dict(selected["arm5_esm2_mean_mlp"])
         selected["arm9_esm2_delta_cnn"] = dict(selected["arm8_esm2_residue_cnn"])
         pd.concat(grids, ignore_index=True).to_csv(grid_path, index=False)
+        pd.concat(grid_histories, ignore_index=True).to_csv(
+            output / "hyperparameter_history.csv", index=False
+        )
         selected_path.write_text(json.dumps(selected, indent=2, sort_keys=True) + "\n")
         if persist is not None:
             persist()
@@ -373,6 +398,7 @@ def train_gpu_arms(
     histories = []
     predictions = []
     pair_predictions = []
+    epoch_selections = []
     arms = (
         ("arm5_esm2_mean_mlp", "mean", "absolute", False),
         ("arm7_esm2_mean_contrastive", "mean", "contrastive", False),
@@ -397,7 +423,17 @@ def train_gpu_arms(
             if all(path.exists() for path in required):
                 print(f"resuming completed {arm} fold {fold}", flush=True)
                 predictions.append(pd.read_csv(prediction_path))
-                histories.append(pd.read_csv(history_path))
+                resumed_history = pd.read_csv(history_path)
+                histories.append(resumed_history)
+                epoch_selections.append(
+                    {
+                        "arm": arm,
+                        "round_id": "r3",
+                        "fold": fold,
+                        "selected_epoch": int(resumed_history["selected_epoch"].iloc[0]),
+                        "selection_bound": str(resumed_history["selection_bound"].iloc[0]),
+                    }
+                )
                 if objective == "contrastive":
                     pair_predictions.append(pd.read_parquet(pair_path))
                 continue
@@ -410,16 +446,31 @@ def train_gpu_arms(
                 seed=seed + fold,
             )
             if objective == "absolute":
-                model = _absolute_model(arm, arm_features.shape[-1], parameters)
-                model, history, _, = train_absolute(
-                    model,
+                selection_model = _absolute_model(arm, arm_features.shape[-1], parameters)
+                _, selection_history, _ = train_absolute(
+                    selection_model,
                     arm_features,
                     targets,
                     fitting,
                     validation,
                     parameters=parameters,
                     maximum_epochs=int(neural["maximum_epochs"]),
+                    minimum_epochs=int(neural["minimum_epochs"]),
                     patience=int(neural["patience"]),
+                    batch_size=int(neural["batch_size"]),
+                    seed=seed + fold,
+                    device=device,
+                )
+                best_epoch = selected_epoch(selection_history)
+                torch.manual_seed(seed + fold)
+                model = _absolute_model(arm, arm_features.shape[-1], parameters)
+                model, refit_history = fit_absolute_epochs(
+                    model,
+                    arm_features,
+                    targets,
+                    training_rows,
+                    parameters=parameters,
+                    epochs=best_epoch,
                     batch_size=int(neural["batch_size"]),
                     seed=seed + fold,
                     device=device,
@@ -440,14 +491,14 @@ def train_gpu_arms(
                 ) - parent_prediction
                 schemes = {"parent": predicted}
             else:
-                model = _contrastive_model(
+                selection_model = _contrastive_model(
                     arm,
                     arm_features.shape[-1],
                     parameters,
                     use_first_fitness=use_first_fitness,
                 )
-                model, history, _, pair_count = train_contrastive(
-                    model,
+                _, selection_history, _, _ = train_contrastive(
+                    selection_model,
                     arm_features,
                     targets,
                     sequences,
@@ -457,7 +508,31 @@ def train_gpu_arms(
                     use_first_fitness=use_first_fitness,
                     parameters=parameters,
                     maximum_epochs=int(neural["maximum_epochs"]),
+                    minimum_epochs=int(neural["minimum_epochs"]),
                     patience=int(neural["patience"]),
+                    batch_size=int(neural["batch_size"]),
+                    pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
+                    seed=seed + fold,
+                    device=device,
+                )
+                best_epoch = selected_epoch(selection_history)
+                torch.manual_seed(seed + fold)
+                model = _contrastive_model(
+                    arm,
+                    arm_features.shape[-1],
+                    parameters,
+                    use_first_fitness=use_first_fitness,
+                )
+                model, refit_history, pair_count = fit_contrastive_epochs(
+                    model,
+                    arm_features,
+                    targets,
+                    sequences,
+                    training_rows,
+                    max_distance=5,
+                    use_first_fitness=use_first_fitness,
+                    parameters=parameters,
+                    epochs=best_epoch,
                     batch_size=int(neural["batch_size"]),
                     pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
                     seed=seed + fold,
@@ -487,7 +562,6 @@ def train_gpu_arms(
                     device=device,
                 )
                 schemes = {"parent": parent_prediction, "mean_training_anchors": mean_prediction}
-                history["eligible_training_pairs"] = pair_count
                 pair_first, pair_second = pair_index_arrays(
                     sequences, test_rows, max_distance=5
                 )
@@ -516,9 +590,37 @@ def train_gpu_arms(
                         }
                     )
                 pair_predictions.append(pair_frame)
-            history["arm"] = arm
-            history["fold"] = fold
-            histories.append(history)
+            bound = epoch_bound(
+                best_epoch,
+                minimum_epochs=int(neural["minimum_epochs"]),
+                maximum_epochs=int(neural["maximum_epochs"]),
+            )
+            epoch_selections.append(
+                {
+                    "arm": arm,
+                    "round_id": "r3",
+                    "fold": fold,
+                    "selected_epoch": best_epoch,
+                    "selection_bound": bound,
+                }
+            )
+            fold_histories = []
+            for phase, phase_history in (
+                ("selection", selection_history),
+                ("full_fold_refit", refit_history),
+            ):
+                history = phase_history.copy()
+                history["arm"] = arm
+                history["round_id"] = "r3"
+                history["fold"] = fold
+                history["phase"] = phase
+                history["selected_epoch"] = best_epoch
+                history["selection_bound"] = bound
+                if objective == "contrastive":
+                    history["eligible_training_pairs"] = pair_count
+                fold_histories.append(history)
+            fold_history = pd.concat(fold_histories, ignore_index=True)
+            histories.append(fold_history)
             torch.save(model.state_dict(), checkpoint_path)
             fold_predictions = []
             for scheme, values in schemes.items():
@@ -534,7 +636,7 @@ def train_gpu_arms(
             fold_prediction_table = pd.concat(fold_predictions, ignore_index=True)
             predictions.append(fold_prediction_table)
             fold_prediction_table.to_csv(prediction_path, index=False)
-            history.to_csv(history_path, index=False)
+            fold_history.to_csv(history_path, index=False)
             if objective == "contrastive":
                 pair_frame.to_parquet(pair_path, index=False)
             if persist is not None:
@@ -555,7 +657,8 @@ def train_gpu_arms(
         output / "pair_predictions.parquet", index=False
     )
     pd.concat(histories, ignore_index=True).to_csv(output / "epoch_metrics.csv", index=False)
-    (output / "resolved_config.json").write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
+    pd.DataFrame(epoch_selections).to_csv(output / "selected_epochs.csv", index=False)
+    resolved_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
     write_run_manifest(
         output,
         build_run_manifest(

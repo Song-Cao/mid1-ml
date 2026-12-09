@@ -16,8 +16,9 @@ random_forest:
   min_samples_leaf: [1, 2]
 
 neural:
-  batch_size: 256
-  maximum_epochs: 100
+  batch_size: 32
+  maximum_epochs: 200
+  minimum_epochs: 50
   patience: 10
   pair_epoch_fraction: 0.02
   grid:
@@ -27,6 +28,8 @@ neural:
     - {hidden_dim: 512, dropout: 0.2, learning_rate: 0.0001, weight_decay: 0.0001}
     - {hidden_dim: 256, dropout: 0.1, learning_rate: 0.0003, weight_decay: 0.0001}
     - {hidden_dim: 512, dropout: 0.1, learning_rate: 0.0003, weight_decay: 0.0001}
+  mlp_grid_extension:
+    - {hidden_dim: 256, dropout: 0.1, learning_rate: 0.001, weight_decay: 0.0001}
   ct_grid:
     - {stem: linear, d_model: 256, nhead: 4, dim_ff: 1024, blocks: 6, dropout: 0.1, learning_rate: 0.000004, weight_decay: 0.0001}
     - {stem: conv, d_model: 512, nhead: 8, dim_ff: 1024, blocks: 3, dropout: 0.1, learning_rate: 0.000003, weight_decay: 0.0001}

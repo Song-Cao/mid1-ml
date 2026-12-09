@@ -13,7 +13,14 @@ import torch
 from mid1.features.artifacts import load_feature
 from mid1.features.pipeline import load_feature_records
 from mid1.models.neural import CTContrastive, DifferenceMLP
-from mid1.neural_training import contrastive_predict, internal_variant_split, train_contrastive
+from mid1.neural_training import (
+    contrastive_predict,
+    epoch_bound,
+    fit_contrastive_epochs,
+    internal_variant_split,
+    selected_epoch,
+    train_contrastive,
+)
 from mid1.pair_sweep import _mean_anchor
 from mid1.utils import (
     PATHS,
@@ -63,6 +70,7 @@ def train_pooled_contrastive_arms(
     output.mkdir(parents=True, exist_ok=True)
     predictions = []
     histories = []
+    epoch_selections = []
     specifications = (
         (
             "arm7_pooled_rounds",
@@ -87,13 +95,13 @@ def train_pooled_contrastive_arms(
             )
             torch.manual_seed(seed + fold)
             if arm.startswith("arm7"):
-                model = DifferenceMLP(
+                selection_model = DifferenceMLP(
                     features.shape[-1],
                     int(arm_parameters["hidden_dim"]),
                     float(arm_parameters["dropout"]),
                 )
             else:
-                model = CTContrastive(
+                selection_model = CTContrastive(
                     features.shape[-1],
                     stem=str(arm_parameters["stem"]),
                     d_model=int(arm_parameters["d_model"]),
@@ -103,8 +111,8 @@ def train_pooled_contrastive_arms(
                     dropout=float(arm_parameters["dropout"]),
                     use_first_fitness=True,
                 )
-            model, history, _, pair_count = train_contrastive(
-                model,
+            _, selection_history, _, _ = train_contrastive(
+                selection_model,
                 features,
                 targets,
                 sequences,
@@ -115,16 +123,68 @@ def train_pooled_contrastive_arms(
                 use_first_fitness=use_first_fitness,
                 parameters=arm_parameters,
                 maximum_epochs=int(neural["maximum_epochs"]),
+                minimum_epochs=int(neural["minimum_epochs"]),
                 patience=int(neural["patience"]),
                 batch_size=int(neural["batch_size"]),
                 pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
                 seed=seed + fold,
                 device=device,
             )
-            history["arm"] = arm
-            history["fold"] = fold
-            history["eligible_training_pairs"] = pair_count
-            histories.append(history)
+            best_epoch = selected_epoch(selection_history)
+            torch.manual_seed(seed + fold)
+            if arm.startswith("arm7"):
+                model = DifferenceMLP(
+                    features.shape[-1],
+                    int(arm_parameters["hidden_dim"]),
+                    float(arm_parameters["dropout"]),
+                )
+            else:
+                model = CTContrastive(
+                    features.shape[-1], stem=str(arm_parameters["stem"]),
+                    d_model=int(arm_parameters["d_model"]),
+                    nhead=int(arm_parameters["nhead"]),
+                    dim_ff=int(arm_parameters["dim_ff"]),
+                    blocks=int(arm_parameters["blocks"]),
+                    dropout=float(arm_parameters["dropout"]),
+                    use_first_fitness=True,
+                )
+            model, refit_history, pair_count = fit_contrastive_epochs(
+                model,
+                features,
+                targets,
+                sequences,
+                training,
+                max_distance=5,
+                group_ids=round_ids,
+                use_first_fitness=use_first_fitness,
+                parameters=arm_parameters,
+                epochs=best_epoch,
+                batch_size=int(neural["batch_size"]),
+                pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
+                seed=seed + fold,
+                device=device,
+            )
+            bound = epoch_bound(
+                best_epoch,
+                minimum_epochs=int(neural["minimum_epochs"]),
+                maximum_epochs=int(neural["maximum_epochs"]),
+            )
+            epoch_selections.append(
+                {"arm": arm, "round_id": "r1+r2+r3", "fold": fold,
+                 "selected_epoch": best_epoch, "selection_bound": bound}
+            )
+            for phase, phase_history in (
+                ("selection", selection_history), ("full_fold_refit", refit_history)
+            ):
+                history = phase_history.copy()
+                history["arm"] = arm
+                history["round_id"] = "r1+r2+r3"
+                history["fold"] = fold
+                history["phase"] = phase
+                history["selected_epoch"] = best_epoch
+                history["selection_bound"] = bound
+                history["eligible_training_pairs"] = pair_count
+                histories.append(history)
             torch.save(model.state_dict(), output / f"{arm}_fold{fold}.pt")
             parent = np.full(len(test), parent_row, dtype=np.int64)
             schemes = {
@@ -173,6 +233,7 @@ def train_pooled_contrastive_arms(
             predictions.append(parent)
     pd.concat(predictions, ignore_index=True).to_csv(output / "predictions.csv", index=False)
     pd.concat(histories, ignore_index=True).to_csv(output / "epoch_metrics.csv", index=False)
+    pd.DataFrame(epoch_selections).to_csv(output / "selected_epochs.csv", index=False)
     (output / "resolved_config.json").write_text(
         json.dumps(config, indent=2, sort_keys=True) + "\n"
     )
