@@ -13,14 +13,18 @@ CONTAINER = Path("/workspace/mid1")
 FEATURES = Path("/features")
 OUTPUTS = Path("/artifacts")
 GIT_COMMIT = (
-    subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPOSITORY, text=True).strip()
+    subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=REPOSITORY, text=True
+    ).strip()
     if modal.is_local()
     else None
 )
 
 app = modal.App("mid1-benchmark")
 feature_volume = modal.Volume.from_name("mid1-feature-artifacts")
-benchmark_volume = modal.Volume.from_name("mid1-benchmark-artifacts", create_if_missing=True)
+benchmark_volume = modal.Volume.from_name(
+    "mid1-benchmark-artifacts", create_if_missing=True
+)
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -237,6 +241,42 @@ def run_pooled_ablation(git_commit: str) -> dict[str, object]:
     }
 
 
+@app.function(
+    image=image,
+    gpu="A100-80GB",
+    cpu=8,
+    memory=65536,
+    timeout=21600,
+    volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
+)
+def run_esmc_cnn(git_commit: str) -> dict[str, object]:
+    """Train the conditionally selected arm-8 CNN with ESM-C residue states."""
+    import os
+    import sys
+    import time
+
+    os.environ["MID1_GIT_COMMIT"] = git_commit
+    sys.path.insert(0, str(CONTAINER / "src"))
+    os.chdir(CONTAINER)
+    started = time.perf_counter()
+    from mid1.esmc_benchmark import train_esmc_residue_cnn
+
+    output = train_esmc_residue_cnn(
+        CONTAINER / "configs" / "benchmark.yaml",
+        FEATURES / "features",
+        OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
+        OUTPUTS / "esmc_residue_cnn",
+    )
+    benchmark_volume.commit()
+    files = [path for path in output.rglob("*") if path.is_file()]
+    return {
+        "git_commit": git_commit,
+        "files": len(files),
+        "bytes": sum(path.stat().st_size for path in files),
+        "wall_clock_seconds": time.perf_counter() - started,
+    }
+
+
 @app.local_entrypoint()
 def main(mode: str = "gpu") -> None:
     """Launch the requested persistent benchmark worker."""
@@ -250,6 +290,8 @@ def main(mode: str = "gpu") -> None:
         result = run_pair_sweep.remote(GIT_COMMIT)
     elif mode == "pooled":
         result = run_pooled_ablation.remote(GIT_COMMIT)
+    elif mode == "esmc":
+        result = run_esmc_cnn.remote(GIT_COMMIT)
     else:
-        raise ValueError("mode must be cpu, gpu, pair_sweep or pooled")
+        raise ValueError("mode must be cpu, gpu, pair_sweep, pooled or esmc")
     print(json.dumps(result, indent=2, sort_keys=True))
