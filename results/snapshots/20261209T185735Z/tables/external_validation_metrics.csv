@@ -1,0 +1,4 @@
+arm,n_variants,spearman,spearman_ci_low,spearman_ci_high,bootstrap_unit,bootstrap_iterations,scope
+arm1_onehot_ridge,24,0.2052173913043478,-0.2203027316529287,0.573159100352189,variant,1000,first-24 plate only; range-restricted model-selected variants
+arm4_esm2_mean_ridge,24,0.1652173913043478,-0.2906171585549353,0.5266694179183262,variant,1000,first-24 plate only; range-restricted model-selected variants
+baseline_additive_null,0,,,,variant,1000,not estimable: no MID1sc13-background single-mutant lookup table

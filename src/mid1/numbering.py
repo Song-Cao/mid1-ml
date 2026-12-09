@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Iterable, Mapping, Sequence, Tuple, Union
 
@@ -44,6 +44,7 @@ _MUTATION_PATTERN = re.compile(r"^([ACDEFGHIKLMNPQRSTVWY*])(\d+)([ACDEFGHIKLMNPQ
 class Mutation:
     """One substitution at a 1-based position in the 95-aa mature sequence."""
 
+    _sort_key: Tuple[int, str, str] = field(init=False, repr=False)
     wild_type: str
     position: int
     mutant: str
@@ -55,6 +56,9 @@ class Mutation:
             raise ValueError(f"Mature position must be in 1..{MATURE_LENGTH}")
         if self.wild_type == self.mutant:
             raise ValueError("A mutation must change the residue")
+        object.__setattr__(
+            self, "_sort_key", (self.position, self.wild_type, self.mutant)
+        )
 
 
 MutationInput = Union[str, Mutation]

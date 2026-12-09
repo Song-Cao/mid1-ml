@@ -1,0 +1,19 @@
+round,sort_left,sort_right,metric,n_variants,coefficient,ci_low,ci_high,analysis_convention
+r1,1,2,pearson,460,0.802498816131,0.753792979118,0.845034659281,pre-noise full-length; fitness_estimable=True
+r1,1,2,spearman,460,0.786278209324,0.731263167788,0.834563914434,pre-noise full-length; fitness_estimable=True
+r1,2,3,pearson,460,0.844328295787,0.806954272174,0.874362380768,pre-noise full-length; fitness_estimable=True
+r1,2,3,spearman,460,0.826280204398,0.781695930043,0.86177779408,pre-noise full-length; fitness_estimable=True
+r1,1,3,pearson,460,0.665175061974,0.602518869619,0.725768941773,pre-noise full-length; fitness_estimable=True
+r1,1,3,spearman,460,0.66324331893,0.59656490064,0.722954364142,pre-noise full-length; fitness_estimable=True
+r2,1,2,pearson,799,0.840443674965,0.820903700396,0.858462998246,pre-noise full-length; fitness_estimable=True
+r2,1,2,spearman,799,0.8412138219,0.819587238735,0.861135544096,pre-noise full-length; fitness_estimable=True
+r2,2,3,pearson,799,0.774663619323,0.746168629381,0.801915135917,pre-noise full-length; fitness_estimable=True
+r2,2,3,spearman,799,0.772530350579,0.73672171703,0.801936742435,pre-noise full-length; fitness_estimable=True
+r2,1,3,pearson,799,0.656112448393,0.619186365448,0.690778790569,pre-noise full-length; fitness_estimable=True
+r2,1,3,spearman,799,0.670043973081,0.629670979091,0.707937976534,pre-noise full-length; fitness_estimable=True
+r3,1,2,pearson,3255,0.669458946134,0.647637527842,0.689767725628,pre-noise full-length; fitness_estimable=True
+r3,1,2,spearman,3255,0.63255971516,0.609158520685,0.655355069284,pre-noise full-length; fitness_estimable=True
+r3,2,3,pearson,3255,0.730903432281,0.711138454711,0.750673346823,pre-noise full-length; fitness_estimable=True
+r3,2,3,spearman,3255,0.702994472225,0.682002350571,0.721921120771,pre-noise full-length; fitness_estimable=True
+r3,1,3,pearson,3255,0.547799345526,0.52012619809,0.574866758829,pre-noise full-length; fitness_estimable=True
+r3,1,3,spearman,3255,0.506387083402,0.479473627847,0.533531412354,pre-noise full-length; fitness_estimable=True
