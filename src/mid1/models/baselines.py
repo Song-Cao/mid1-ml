@@ -28,6 +28,18 @@ def fit_ridge(
     return model, {"alpha": float(model.named_steps["ridge"].alpha_)}
 
 
+def assert_interior_ridge_alpha(alpha: float, alphas: Sequence[float]) -> None:
+    """Assert that RidgeCV did not select either boundary of its search grid."""
+    values = np.sort(np.asarray(alphas, dtype=float))
+    if len(values) < 3:
+        raise ValueError("ridge alpha grid requires at least three values")
+    if float(alpha) in {float(values[0]), float(values[-1])}:
+        raise AssertionError(
+            f"selected ridge alpha {alpha:g} lies on grid boundary "
+            f"[{values[0]:g}, {values[-1]:g}]"
+        )
+
+
 def fit_random_forest(
     features: np.ndarray,
     targets: np.ndarray,

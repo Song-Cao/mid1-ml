@@ -122,8 +122,10 @@ def run_cpu_arms(git_commit: str) -> dict[str, object]:
     retries=2,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
-def run_gpu_arms(git_commit: str) -> dict[str, object]:
-    """Train arms 5, 7, 8, 9 and 10, commit outputs, and terminate."""
+def run_gpu_arms(
+    git_commit: str, arms_to_run: tuple[str, ...], force: bool = False
+) -> dict[str, object]:
+    """Train a staged subset of neural arms, commit each fold, and terminate."""
     import os
     import sys
     import time
@@ -147,6 +149,9 @@ def run_gpu_arms(git_commit: str) -> dict[str, object]:
         str(CONTAINER / "configs" / "benchmark.yaml"),
         str(OUTPUTS / "benchmark_gpu_arms"),
         persist=benchmark_volume.commit,
+        arms_to_run=arms_to_run,
+        force=force,
+        cache_root=OUTPUTS / "cache",
     )
     benchmark_volume.commit()
     files = [path for path in output.rglob("*") if path.is_file()]
@@ -278,14 +283,40 @@ def run_esmc_cnn(git_commit: str) -> dict[str, object]:
 
 
 @app.local_entrypoint()
-def main(mode: str = "gpu") -> None:
+def main(mode: str = "stage2", force: bool = False) -> None:
     """Launch the requested persistent benchmark worker."""
     if GIT_COMMIT is None:
         raise RuntimeError("run from a git worktree")
     if mode == "cpu":
         result = run_cpu_arms.remote(GIT_COMMIT)
     elif mode == "gpu":
-        result = run_gpu_arms.remote(GIT_COMMIT)
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            (
+                "arm5_esm2_mean_mlp",
+                "arm7_esm2_mean_contrastive",
+                "arm8_esm2_residue_cnn",
+                "arm9_esm2_delta_cnn",
+                "arm10_esm2_residue_ct",
+            ),
+            force,
+        )
+    elif mode == "stage2":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            ("arm7_esm2_mean_contrastive", "arm10_esm2_residue_ct"),
+            force,
+        )
+    elif mode == "stage3":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            (
+                "arm5_esm2_mean_mlp",
+                "arm8_esm2_residue_cnn",
+                "arm9_esm2_delta_cnn",
+            ),
+            force,
+        )
     elif mode == "pair_sweep":
         result = run_pair_sweep.remote(GIT_COMMIT)
     elif mode == "pooled":
@@ -293,5 +324,7 @@ def main(mode: str = "gpu") -> None:
     elif mode == "esmc":
         result = run_esmc_cnn.remote(GIT_COMMIT)
     else:
-        raise ValueError("mode must be cpu, gpu, pair_sweep, pooled or esmc")
+        raise ValueError(
+            "mode must be cpu, gpu, stage2, stage3, pair_sweep, pooled or esmc"
+        )
     print(json.dumps(result, indent=2, sort_keys=True))

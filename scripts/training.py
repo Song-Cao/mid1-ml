@@ -21,11 +21,12 @@ from mid1.benchmark import (
     concatenate_blocks,
     load_benchmark_features,
     summarize_arms,
+    validate_neural_config,
 )
 from mid1.datasets import fold_rows, pair_index_arrays
 from mid1.features.artifacts import load_parent_feature
 from mid1.features.pipeline import load_feature_records
-from mid1.models.baselines import fit_random_forest, fit_ridge
+from mid1.models.baselines import assert_interior_ridge_alpha, fit_random_forest, fit_ridge
 from mid1.models.neural import CTContrastive, DifferenceMLP, MLPRegressor, ResidueCNN
 from mid1.neural_training import (
     absolute_predict,
@@ -38,6 +39,12 @@ from mid1.neural_training import (
     train_absolute,
     train_contrastive,
 )
+from mid1.run_cache import (
+    feature_content_hash,
+    read_work_unit,
+    work_unit_identity,
+    write_work_unit,
+)
 from mid1.utils import (
     PATHS,
     build_run_manifest,
@@ -48,10 +55,37 @@ from mid1.utils import (
 )
 
 
-def train_cpu_arms(config_path: str) -> Path:
+_FEATURE_FILES = {
+    "onehot": "onehot_sequence.npy",
+    "aaindex": "aaindex_sequence.npy",
+    "esm2_mean": "mean_esm2.npy",
+    "pll": "pll_esm2.npy",
+    "if_loglik": "if_loglik_ligandmpnn.npy",
+    "mean": "mean_esm2.npy",
+    "residue": "residue_esm2.npy",
+    "delta": "residue_delta_esm2.npy",
+}
+
+
+def _block_content_hash(feature_root: Path, block_names: tuple[str, ...]) -> str:
+    """Hash arrays and sequence indexes used by one benchmark representation."""
+    paths = []
+    for block in block_names:
+        array = feature_root / _FEATURE_FILES[block]
+        paths.extend([array, array.with_suffix(".index.parquet")])
+    return feature_content_hash(paths)
+
+
+def train_cpu_arms(
+    config_path: str,
+    *,
+    force: bool = False,
+    cache_root: str | Path | None = None,
+) -> Path:
     """Train arms 1, 2, 3, 4 and 6 on r3 random five-fold split A."""
     started = time.perf_counter()
     config = load_config(config_path)
+    validate_neural_config(config)
     seed = int(config["seed"])
     seed_everything(seed)
     records = load_feature_records(PATHS.processed)
@@ -62,6 +96,7 @@ def train_cpu_arms(config_path: str) -> Path:
     if not membership["seq"].equals(records["seq"]):
         raise ValueError("r3 split membership and feature records are not row-aligned")
     feature_root = Path(os.environ.get("MID1_FEATURE_ROOT", str(PATHS.features)))
+    cache_directory = Path(cache_root) if cache_root is not None else PATHS.results / "cache"
     blocks = load_benchmark_features(records, feature_root)
     targets = records["fitness_average"].to_numpy(dtype=float)
     parent_row = int(np.flatnonzero(records["seq"].eq(records["parent_seq"]))[0])
@@ -69,13 +104,44 @@ def train_cpu_arms(config_path: str) -> Path:
     hyperparameters = []
     for arm, (model_kind, block_names) in CPU_ARMS.items():
         features = concatenate_blocks(blocks, block_names)
+        representation_hash = _block_content_hash(feature_root, block_names)
+        search_parameters = (
+            {"model_kind": model_kind, "ridge_alphas": config["ridge_alphas"]}
+            if model_kind == "ridge"
+            else {"model_kind": model_kind, "random_forest": config["random_forest"]}
+        )
         arm_predictions = []
         for fold in range(int(config["n_folds"])):
+            identity = work_unit_identity(
+                arm,
+                "r3",
+                fold,
+                hyperparameters=search_parameters,
+                feature_hash=representation_hash,
+                split_seed=seed,
+            )
+            cached = None if force else read_work_unit(cache_directory, identity)
+            if cached is not None:
+                print(f"cache hit: {identity.key}", flush=True)
+                frame = cached[
+                    [
+                        "seq", "parent", "parent_seq", "round_id", "nham",
+                        "fitness_average", "prediction", "fold", "arm", "is_parent",
+                        "cache_key",
+                    ]
+                ].copy()
+                selected = json.loads(str(cached["selected_hyperparameters"].iloc[0]))
+                arm_predictions.append(frame)
+                hyperparameters.append(
+                    {"arm": arm, "fold": fold, "cache_key": identity.key, **selected}
+                )
+                continue
             train_rows, test_rows = fold_rows(membership, fold)
             if model_kind == "ridge":
                 model, selected = fit_ridge(
                     features[train_rows], targets[train_rows], alphas=config["ridge_alphas"]
                 )
+                assert_interior_ridge_alpha(selected["alpha"], config["ridge_alphas"])
             else:
                 model, selected = fit_random_forest(
                     features[train_rows],
@@ -92,8 +158,22 @@ def train_cpu_arms(config_path: str) -> Path:
             frame["fold"] = fold
             frame["arm"] = arm
             frame["is_parent"] = False
+            frame["cache_key"] = identity.key
             arm_predictions.append(frame)
-            hyperparameters.append({"arm": arm, "fold": fold, **selected})
+            hyperparameters.append(
+                {"arm": arm, "fold": fold, "cache_key": identity.key, **selected}
+            )
+            write_work_unit(
+                cache_directory,
+                identity,
+                frame,
+                selected_hyperparameters=selected,
+                selected_epoch=None,
+                fitted_metrics={
+                    "training_r_squared": float(model.score(features[train_rows], targets[train_rows])),
+                    **({"oob_r_squared": selected["oob_r_squared"]} if "oob_r_squared" in selected else {}),
+                },
+            )
         parent = records.iloc[[parent_row]][
             ["seq", "parent", "parent_seq", "round_id", "nham", "fitness_average"]
         ].copy()
@@ -101,6 +181,7 @@ def train_cpu_arms(config_path: str) -> Path:
         parent["fold"] = -1
         parent["arm"] = arm
         parent["is_parent"] = True
+        parent["cache_key"] = "parent_reference"
         arm_frame = pd.concat([*arm_predictions, parent], ignore_index=True)
         if len(arm_frame) != len(records) or arm_frame["seq"].duplicated().any():
             raise AssertionError(f"{arm} does not cover every r3 variant exactly once")
@@ -118,6 +199,7 @@ def train_cpu_arms(config_path: str) -> Path:
         frame["fold"] = membership["fold"].to_numpy()
         frame["arm"] = arm
         frame["is_parent"] = frame["seq"].eq(frame["parent_seq"])
+        frame["cache_key"] = "not_applicable_deterministic_baseline"
         prediction_frames.append(frame)
     additive = additive_null_predictions(
         records, PATHS.results / "tables" / "epistasis_variants_r3.csv"
@@ -125,6 +207,7 @@ def train_cpu_arms(config_path: str) -> Path:
     additive["fold"] = additive["seq"].map(membership.set_index("seq")["fold"])
     additive["arm"] = "baseline_additive_null"
     additive["is_parent"] = additive["seq"].eq(additive["parent_seq"])
+    additive["cache_key"] = "not_applicable_deterministic_baseline"
     prediction_frames.append(additive)
 
     predictions = pd.concat(prediction_frames, ignore_index=True)
@@ -332,10 +415,15 @@ def train_gpu_arms(
     config_path: str,
     output_root: str,
     persist: Callable[[], None] | None = None,
+    *,
+    arms_to_run: tuple[str, ...] | None = None,
+    force: bool = False,
+    cache_root: str | Path | None = None,
 ) -> Path:
     """Train arms 5, 7, 8, 9 and 10 in one CUDA process and persist all outputs."""
     started = time.perf_counter()
     config = load_config(config_path)
+    validate_neural_config(config)
     seed = int(config["seed"])
     seed_everything(seed)
     if not torch.cuda.is_available():
@@ -361,51 +449,101 @@ def train_gpu_arms(
     neural = config["neural"]
     output = Path(output_root)
     output.mkdir(parents=True, exist_ok=True)
+    cache_directory = Path(cache_root) if cache_root is not None else output.parent / "cache"
+    block_hashes = {
+        block: _block_content_hash(feature_root, (block,))
+        for block in ("mean", "residue", "delta")
+    }
     resolved_path = output / "resolved_config.json"
     if resolved_path.exists() and json.loads(resolved_path.read_text()) != config:
         shutil.rmtree(output)
         output.mkdir(parents=True, exist_ok=True)
     selected_path = output / "selected_hyperparameters.json"
     grid_path = output / "hyperparameter_grid.csv"
-    if selected_path.exists() and grid_path.exists():
+    selection_provenance_path = output / "selection_provenance.json"
+    selection_identity = work_unit_identity(
+        "neural_hyperparameter_selection",
+        "r3",
+        0,
+        hyperparameters=neural,
+        feature_hash=feature_content_hash(
+            [
+                feature_root / _FEATURE_FILES[block]
+                for block in ("mean", "residue", "delta")
+            ]
+        ),
+        split_seed=seed,
+    )
+    selection_matches = (
+        selection_provenance_path.exists()
+        and json.loads(selection_provenance_path.read_text()).get("config_hash")
+        == selection_identity.config_hash
+    )
+    if selected_path.exists() and grid_path.exists() and selection_matches:
         selected = json.loads(selected_path.read_text())
         print("resuming with persisted hyperparameter selection", flush=True)
     else:
         selected = {}
-        grids = []
-        grid_histories = []
-        for arm, block in (
-            ("arm5_esm2_mean_mlp", "mean"),
-            ("arm8_esm2_residue_cnn", "residue"),
-            ("arm10_esm2_residue_ct", "residue"),
-        ):
-            print(f"selecting hyperparameters for {arm}", flush=True)
-            selected[arm], grid, grid_history = _select_neural_parameters(
-                arm, features[block], records, membership, config, device
-            )
-            grids.append(grid)
-            grid_histories.append(grid_history)
-        selected["arm7_esm2_mean_contrastive"] = dict(selected["arm5_esm2_mean_mlp"])
-        selected["arm9_esm2_delta_cnn"] = dict(selected["arm8_esm2_residue_cnn"])
-        pd.concat(grids, ignore_index=True).to_csv(grid_path, index=False)
-        pd.concat(grid_histories, ignore_index=True).to_csv(
-            output / "hyperparameter_history.csv", index=False
-        )
-        selected_path.write_text(json.dumps(selected, indent=2, sort_keys=True) + "\n")
-        if persist is not None:
-            persist()
-
-    histories = []
-    predictions = []
-    pair_predictions = []
-    epoch_selections = []
-    arms = (
+    all_arms = (
         ("arm5_esm2_mean_mlp", "mean", "absolute", False),
         ("arm7_esm2_mean_contrastive", "mean", "contrastive", False),
         ("arm8_esm2_residue_cnn", "residue", "absolute", False),
         ("arm9_esm2_delta_cnn", "delta", "absolute", False),
         ("arm10_esm2_residue_ct", "residue", "contrastive", True),
     )
+    requested = set(arms_to_run or tuple(arm for arm, _, _, _ in all_arms))
+    unknown = requested.difference(arm for arm, _, _, _ in all_arms)
+    if unknown:
+        raise ValueError("unknown neural arms: " + ", ".join(sorted(unknown)))
+    selection_requirements = []
+    if requested.intersection({"arm5_esm2_mean_mlp", "arm7_esm2_mean_contrastive"}):
+        selection_requirements.append(("arm5_esm2_mean_mlp", "mean"))
+    if requested.intersection({"arm8_esm2_residue_cnn", "arm9_esm2_delta_cnn"}):
+        selection_requirements.append(("arm8_esm2_residue_cnn", "residue"))
+    if "arm10_esm2_residue_ct" in requested:
+        selection_requirements.append(("arm10_esm2_residue_ct", "residue"))
+    grids = [pd.read_csv(grid_path)] if grid_path.exists() and selection_matches else []
+    history_grid_path = output / "hyperparameter_history.csv"
+    grid_histories = (
+        [pd.read_csv(history_grid_path)]
+        if history_grid_path.exists() and selection_matches
+        else []
+    )
+    for arm, block in selection_requirements:
+        if arm not in selected:
+            print(f"selecting hyperparameters for {arm}", flush=True)
+            selected[arm], grid, grid_history = _select_neural_parameters(
+                arm, features[block], records, membership, config, device
+            )
+            grids.append(grid)
+            grid_histories.append(grid_history)
+    if "arm5_esm2_mean_mlp" in selected:
+        selected["arm7_esm2_mean_contrastive"] = dict(selected["arm5_esm2_mean_mlp"])
+    if "arm8_esm2_residue_cnn" in selected:
+        selected["arm9_esm2_delta_cnn"] = dict(selected["arm8_esm2_residue_cnn"])
+    if grids:
+        pd.concat(grids, ignore_index=True).to_csv(grid_path, index=False)
+    if grid_histories:
+        pd.concat(grid_histories, ignore_index=True).to_csv(
+            history_grid_path, index=False
+        )
+    selected_path.write_text(json.dumps(selected, indent=2, sort_keys=True) + "\n")
+    selection_provenance_path.write_text(
+        json.dumps(
+            {"config_hash": selection_identity.config_hash, "cache_key": selection_identity.key},
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    if persist is not None:
+        persist()
+
+    histories = []
+    predictions = []
+    pair_predictions = []
+    epoch_selections = []
+    arms = tuple(specification for specification in all_arms if specification[0] in requested)
     for arm, block, objective, use_first_fitness in arms:
         print(f"training {arm}", flush=True)
         arm_features = features[block]
@@ -420,9 +558,40 @@ def train_gpu_arms(
             required = [prediction_path, history_path, checkpoint_path]
             if objective == "contrastive":
                 required.append(pair_path)
-            if all(path.exists() for path in required):
-                print(f"resuming completed {arm} fold {fold}", flush=True)
-                predictions.append(pd.read_csv(prediction_path))
+            unit_parameters = {
+                "selected": parameters,
+                "objective": objective,
+                "use_first_fitness": use_first_fitness,
+                "max_distance": 5 if objective == "contrastive" else None,
+                "batch_size": neural["batch_size"],
+                "maximum_epochs": neural["maximum_epochs"],
+                "minimum_epochs": neural["minimum_epochs"],
+                "patience": neural["patience"],
+                "pair_epoch_fraction": neural["pair_epoch_fraction"],
+            }
+            identity = work_unit_identity(
+                arm,
+                "r3",
+                fold,
+                hyperparameters=unit_parameters,
+                feature_hash=block_hashes[block],
+                split_seed=seed,
+            )
+            cached = None if force else read_work_unit(cache_directory, identity)
+            if cached is not None:
+                if not history_path.exists():
+                    raise RuntimeError(
+                        f"cache {identity.key} exists without its training history"
+                    )
+                print(f"cache hit: {identity.key}", flush=True)
+                fold_prediction_table = cached[
+                    [
+                        "seq", "parent", "parent_seq", "round_id", "nham",
+                        "fitness_average", "prediction", "fold", "arm",
+                        "anchor_scheme", "is_parent", "cache_key",
+                    ]
+                ].copy()
+                predictions.append(fold_prediction_table)
                 resumed_history = pd.read_csv(history_path)
                 histories.append(resumed_history)
                 epoch_selections.append(
@@ -432,6 +601,7 @@ def train_gpu_arms(
                         "fold": fold,
                         "selected_epoch": int(resumed_history["selected_epoch"].iloc[0]),
                         "stopping_bound": str(resumed_history["stopping_bound"].iloc[0]),
+                        "cache_key": identity.key,
                     }
                 )
                 if objective == "contrastive":
@@ -587,6 +757,7 @@ def train_gpu_arms(
                             "fitness_B": targets[pair_second],
                             "observed_delta": targets[pair_second] - targets[pair_first],
                             "prediction_delta": direct_pair,
+                            "cache_key": identity.key,
                         }
                     )
                 pair_predictions.append(pair_frame)
@@ -602,6 +773,7 @@ def train_gpu_arms(
                     "fold": fold,
                     "selected_epoch": best_epoch,
                     "stopping_bound": bound,
+                    "cache_key": identity.key,
                 }
             )
             fold_histories = []
@@ -616,6 +788,7 @@ def train_gpu_arms(
                 history["phase"] = phase
                 history["selected_epoch"] = best_epoch
                 history["stopping_bound"] = bound
+                history["cache_key"] = identity.key
                 if objective == "contrastive":
                     history["eligible_training_pairs"] = pair_count
                 fold_histories.append(history)
@@ -632,6 +805,7 @@ def train_gpu_arms(
                 frame["arm"] = arm
                 frame["anchor_scheme"] = scheme
                 frame["is_parent"] = False
+                frame["cache_key"] = identity.key
                 fold_predictions.append(frame)
             fold_prediction_table = pd.concat(fold_predictions, ignore_index=True)
             predictions.append(fold_prediction_table)
@@ -639,6 +813,19 @@ def train_gpu_arms(
             fold_history.to_csv(history_path, index=False)
             if objective == "contrastive":
                 pair_frame.to_parquet(pair_path, index=False)
+            write_work_unit(
+                cache_directory,
+                identity,
+                fold_prediction_table,
+                selected_hyperparameters=parameters,
+                selected_epoch=best_epoch,
+                fitted_metrics={
+                    "best_validation_loss": float(selection_history["validation_loss"].min()),
+                    "stopping_bound": bound,
+                    "selection_epochs": int(selection_history["epoch"].max()),
+                    "refit_training_variants": int(len(training_rows)),
+                },
+            )
             if persist is not None:
                 persist()
         for scheme in (["parent", "mean_training_anchors"] if objective == "contrastive" else ["parent"]):
@@ -650,14 +837,53 @@ def train_gpu_arms(
             parent["arm"] = arm
             parent["anchor_scheme"] = scheme
             parent["is_parent"] = True
+            parent["cache_key"] = "parent_reference"
             predictions.append(parent)
-    prediction_table = pd.concat(predictions, ignore_index=True)
+    persisted_prediction_paths = sorted(output.glob("arm*_fold*_predictions.csv"))
+    persisted_history_paths = sorted(output.glob("arm*_fold*_history.csv"))
+    persisted_pair_paths = sorted(output.glob("arm*_fold*_pairs.parquet"))
+    persisted_predictions = [
+        frame
+        for path in persisted_prediction_paths
+        for frame in [pd.read_csv(path)]
+        if "cache_key" in frame.columns
+    ]
+    if not persisted_predictions:
+        raise RuntimeError("no content-addressed neural fold predictions were completed")
+    completed_arms = sorted({str(frame["arm"].iloc[0]) for frame in persisted_predictions})
+    parent_tables = []
+    for completed_arm in completed_arms:
+        arm_tables = [frame for frame in persisted_predictions if frame["arm"].eq(completed_arm).all()]
+        schemes = sorted(set(pd.concat(arm_tables)["anchor_scheme"].astype(str)))
+        for scheme in schemes:
+            parent = records.iloc[[parent_row]][
+                ["seq", "parent", "parent_seq", "round_id", "nham", "fitness_average"]
+            ].copy()
+            parent["prediction"] = 0.0
+            parent["fold"] = -1
+            parent["arm"] = completed_arm
+            parent["anchor_scheme"] = scheme
+            parent["is_parent"] = True
+            parent["cache_key"] = "parent_reference"
+            parent_tables.append(parent)
+    prediction_table = pd.concat([*persisted_predictions, *parent_tables], ignore_index=True)
     prediction_table.to_csv(output / "predictions.csv", index=False)
-    pd.concat(pair_predictions, ignore_index=True).to_parquet(
-        output / "pair_predictions.parquet", index=False
+    if persisted_pair_paths:
+        pd.concat(
+            [pd.read_parquet(path) for path in persisted_pair_paths], ignore_index=True
+        ).to_parquet(output / "pair_predictions.parquet", index=False)
+    persisted_histories = [pd.read_csv(path) for path in persisted_history_paths]
+    pd.concat(persisted_histories, ignore_index=True).to_csv(
+        output / "epoch_metrics.csv", index=False
     )
-    pd.concat(histories, ignore_index=True).to_csv(output / "epoch_metrics.csv", index=False)
-    pd.DataFrame(epoch_selections).to_csv(output / "selected_epochs.csv", index=False)
+    selections = (
+        pd.concat(persisted_histories, ignore_index=True)[
+            ["arm", "round_id", "fold", "selected_epoch", "stopping_bound", "cache_key"]
+        ]
+        .drop_duplicates()
+        .sort_values(["arm", "fold"])
+    )
+    selections.to_csv(output / "selected_epochs.csv", index=False)
     resolved_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
     write_run_manifest(
         output,
@@ -677,13 +903,22 @@ def main() -> None:
     parser.add_argument("--gpu-arms", action="store_true")
     parser.add_argument("--config", default="configs/benchmark.yaml")
     parser.add_argument("--output-root", default="results/runs/benchmark_gpu_arms")
+    parser.add_argument("--arms", nargs="+")
+    parser.add_argument("--force", action="store_true")
     arguments = parser.parse_args()
     if arguments.cpu_arms == arguments.gpu_arms:
         parser.error("select exactly one of --cpu-arms and --gpu-arms")
     if arguments.cpu_arms:
-        print(train_cpu_arms(arguments.config))
+        print(train_cpu_arms(arguments.config, force=arguments.force))
     else:
-        print(train_gpu_arms(arguments.config, arguments.output_root))
+        print(
+            train_gpu_arms(
+                arguments.config,
+                arguments.output_root,
+                arms_to_run=tuple(arguments.arms) if arguments.arms else None,
+                force=arguments.force,
+            )
+        )
 
 
 if __name__ == "__main__":

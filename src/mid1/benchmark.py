@@ -20,6 +20,36 @@ CPU_ARMS = {
     "arm6_esm2_mean_random_forest": ("random_forest", ("esm2_mean",)),
 }
 
+NEURAL_CONFIG_KEYS = {
+    "batch_size",
+    "maximum_epochs",
+    "minimum_epochs",
+    "patience",
+    "pair_epoch_fraction",
+    "grid",
+    "mlp_grid_extension",
+    "ct_grid",
+}
+
+
+def validate_neural_config(config: Mapping[str, object]) -> None:
+    """Reject missing or silently unused neural benchmark configuration keys."""
+    neural = config.get("neural")
+    if not isinstance(neural, Mapping):
+        raise ValueError("benchmark config requires a neural mapping")
+    supplied = set(neural)
+    missing = sorted(NEURAL_CONFIG_KEYS.difference(supplied))
+    unused = sorted(supplied.difference(NEURAL_CONFIG_KEYS))
+    if missing or unused:
+        details = []
+        if missing:
+            details.append("missing: " + ", ".join(missing))
+        if unused:
+            details.append("unused: " + ", ".join(unused))
+        raise ValueError("invalid neural config keys (" + "; ".join(details) + ")")
+    if not neural["mlp_grid_extension"]:
+        raise ValueError("mlp_grid_extension must widen the arm-5 search")
+
 
 def load_benchmark_features(records: pd.DataFrame, feature_root: Path) -> dict[str, np.ndarray]:
     """Join CPU benchmark feature blocks by keys in requested record order."""
@@ -84,6 +114,10 @@ def summarize_arms(
             "bootstrap_unit": "variant",
             "bootstrap_iterations": iterations,
         }
+        if "cache_key" in group:
+            row["cache_keys"] = ";".join(
+                sorted(set(group["cache_key"].dropna().astype(str)) - {"parent_reference"})
+            )
         for metric in intervals.itertuples(index=False):
             row[metric.metric] = metric.estimate
             row[f"{metric.metric}_ci_low"] = metric.ci_low
