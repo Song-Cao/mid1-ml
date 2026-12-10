@@ -350,6 +350,32 @@ def main(mode: str = "stage2", force: bool = False) -> None:
             ),
             force,
         )
+    elif mode == "arm5_folds123":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            ("arm5_esm2_mean_mlp",),
+            force,
+            (0, 1, 2),
+        )
+    elif mode == "arm5_folds45":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            ("arm5_esm2_mean_mlp",),
+            force,
+            (3, 4),
+        )
+    elif mode == "arm8":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            ("arm8_esm2_residue_cnn",),
+            force,
+        )
+    elif mode == "arm9":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            ("arm9_esm2_delta_cnn",),
+            force,
+        )
     elif mode == "pair_sweep":
         result = run_pair_sweep.remote(GIT_COMMIT)
     elif mode == "pooled":
@@ -360,7 +386,8 @@ def main(mode: str = "stage2", force: bool = False) -> None:
         result = run_arm10_fold1_l40s.remote(GIT_COMMIT)
     else:
         raise ValueError(
-            "mode must be gpu, stage2, stage2_fold5, stage3, pair_sweep, pooled, "
-            "esmc, or l40s_production_fold"
+            "mode must be gpu, stage2, stage2_fold5, stage3, arm5_folds123, "
+            "arm5_folds45, arm8, arm9, pair_sweep, pooled, esmc, or "
+            "l40s_production_fold"
         )
     print(json.dumps(result, indent=2, sort_keys=True))
