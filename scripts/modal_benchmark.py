@@ -137,10 +137,10 @@ def run_arm10_fold1_l40s(git_commit: str) -> dict[str, object]:
 @app.function(
     image=image,
     gpu="A100-80GB",
-    cpu=8,
-    memory=65536,
+    cpu=2,
+    memory=10240,
     timeout=86400,
-    retries=2,
+    retries=10,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_gpu_arms(
@@ -187,9 +187,10 @@ def run_gpu_arms(
 @app.function(
     image=image,
     gpu="A100-80GB",
-    cpu=8,
-    memory=65536,
+    cpu=2,
+    memory=10240,
     timeout=86400,
+    retries=10,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_pair_sweep(git_commit: str) -> dict[str, object]:
@@ -234,9 +235,10 @@ def run_pair_sweep(git_commit: str) -> dict[str, object]:
 @app.function(
     image=image,
     gpu="A100-80GB",
-    cpu=8,
-    memory=65536,
+    cpu=2,
+    memory=10240,
     timeout=86400,
+    retries=10,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_pooled_ablation(git_commit: str) -> dict[str, object]:
@@ -270,9 +272,10 @@ def run_pooled_ablation(git_commit: str) -> dict[str, object]:
 @app.function(
     image=image,
     gpu="A100-80GB",
-    cpu=8,
-    memory=65536,
+    cpu=2,
+    memory=10240,
     timeout=86400,
+    retries=10,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_esmc_cnn(git_commit: str) -> dict[str, object]:
