@@ -1,3 +1,3 @@
 model_class,best_point_estimate_arm,selected_arm,selection_rule,spearman,spearman_ci_low,spearman_ci_high
 linear,arm1_onehot_ridge,arm1_onehot_ridge,simplest arm among overlapping 95% variant-bootstrap intervals,0.720467343944671,0.6999733270570199,0.7392164316066854
-nonlinear_or_esm,arm8_esm2_residue_cnn,arm4_esm2_mean_ridge,simplest arm among overlapping 95% variant-bootstrap intervals,0.7275044781925237,0.7077045992269285,0.7452399816895819
+nonlinear_or_esm,arm10_esm2_residue_ct,arm4_esm2_mean_ridge,simplest arm among overlapping 95% variant-bootstrap intervals,0.7275044781925237,0.7077045992269285,0.7452399816895819
