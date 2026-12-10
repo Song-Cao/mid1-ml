@@ -1,0 +1,11 @@
+arm,round_id,fold,selected_epoch,stopping_bound
+arm10_esm2_residue_ct,r3,0,90,interior
+arm10_esm2_residue_ct,r3,1,77,interior
+arm10_esm2_residue_ct,r3,2,122,interior
+arm10_esm2_residue_ct,r3,3,85,interior
+arm10_esm2_residue_ct,r3,4,118,interior
+arm7_esm2_mean_contrastive,r3,0,55,interior
+arm7_esm2_mean_contrastive,r3,1,62,interior
+arm7_esm2_mean_contrastive,r3,2,65,interior
+arm7_esm2_mean_contrastive,r3,3,51,interior
+arm7_esm2_mean_contrastive,r3,4,50,interior
