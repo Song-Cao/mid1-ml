@@ -144,7 +144,10 @@ def run_arm10_fold1_l40s(git_commit: str) -> dict[str, object]:
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
 def run_gpu_arms(
-    git_commit: str, arms_to_run: tuple[str, ...], force: bool = False
+    git_commit: str,
+    arms_to_run: tuple[str, ...],
+    force: bool = False,
+    folds_to_run: tuple[int, ...] | None = None,
 ) -> dict[str, object]:
     """Train a staged subset of neural arms, commit each fold, and terminate."""
     import os
@@ -173,6 +176,7 @@ def run_gpu_arms(
         arms_to_run=arms_to_run,
         force=force,
         cache_root=OUTPUTS / "cache",
+        folds_to_run=folds_to_run,
     )
     benchmark_volume.commit()
     files = [path for path in output.rglob("*") if path.is_file()]
@@ -329,6 +333,13 @@ def main(mode: str = "stage2", force: bool = False) -> None:
             ("arm7_esm2_mean_contrastive", "arm10_esm2_residue_ct"),
             force,
         )
+    elif mode == "stage2_fold5":
+        result = run_gpu_arms.remote(
+            GIT_COMMIT,
+            ("arm10_esm2_residue_ct",),
+            force,
+            (4,),
+        )
     elif mode == "stage3":
         result = run_gpu_arms.remote(
             GIT_COMMIT,
@@ -349,7 +360,7 @@ def main(mode: str = "stage2", force: bool = False) -> None:
         result = run_arm10_fold1_l40s.remote(GIT_COMMIT)
     else:
         raise ValueError(
-            "mode must be gpu, stage2, stage3, pair_sweep, pooled, esmc, or "
-            "l40s_production_fold"
+            "mode must be gpu, stage2, stage2_fold5, stage3, pair_sweep, pooled, "
+            "esmc, or l40s_production_fold"
         )
     print(json.dumps(result, indent=2, sort_keys=True))
