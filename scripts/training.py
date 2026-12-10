@@ -514,8 +514,9 @@ def train_gpu_arms(
             "selection_provenance.json",
         ):
             source = selection_source / name
-            if source.exists():
-                shutil.copy2(source, output / name)
+            destination = output / name
+            if source.exists() and source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
     selection_identity = work_unit_identity(
         "neural_hyperparameter_selection",
         "r3",
