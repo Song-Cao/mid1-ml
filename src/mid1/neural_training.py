@@ -64,10 +64,17 @@ def _restore_checkpoint(
         raise ValueError("unsupported neural checkpoint version")
     model.load_state_dict(state["model_state"])  # type: ignore[arg-type]
     optimizer.load_state_dict(state["optimizer_state"])  # type: ignore[arg-type]
-    torch.set_rng_state(state["torch_rng_state"])  # type: ignore[arg-type]
+    torch_rng_state = state["torch_rng_state"]
+    if not isinstance(torch_rng_state, torch.Tensor):
+        raise ValueError("neural checkpoint torch RNG state must be a tensor")
+    torch.set_rng_state(torch_rng_state.cpu())
     cuda_states = state.get("cuda_rng_states", [])
     if torch.cuda.is_available() and cuda_states:
-        torch.cuda.set_rng_state_all(cuda_states)  # type: ignore[arg-type]
+        if not isinstance(cuda_states, list) or not all(
+            isinstance(rng_state, torch.Tensor) for rng_state in cuda_states
+        ):
+            raise ValueError("neural checkpoint CUDA RNG states must be tensors")
+        torch.cuda.set_rng_state_all([rng_state.cpu() for rng_state in cuda_states])
     if numpy_rng is not None and "numpy_rng_state" in state:
         numpy_rng.bit_generator.state = copy.deepcopy(state["numpy_rng_state"])
     history = copy.deepcopy(state.get("history", []))
