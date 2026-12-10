@@ -1,3 +1,4 @@
 stage,device,wall_clock_seconds,status
 stage1_cpu,local_cpu,1176.80,complete
 stage2_arm7_arm10,L40S_with_one_A100_fold,8672.00,complete
+stage3_arm5,L40S_two_workers,204.45,complete

@@ -4,6 +4,11 @@ arm10_esm2_residue_ct,r3,1,77,interior
 arm10_esm2_residue_ct,r3,2,122,interior
 arm10_esm2_residue_ct,r3,3,85,interior
 arm10_esm2_residue_ct,r3,4,118,interior
+arm5_esm2_mean_mlp,r3,0,114,interior
+arm5_esm2_mean_mlp,r3,1,72,interior
+arm5_esm2_mean_mlp,r3,2,118,interior
+arm5_esm2_mean_mlp,r3,3,63,interior
+arm5_esm2_mean_mlp,r3,4,56,interior
 arm7_esm2_mean_contrastive,r3,0,55,interior
 arm7_esm2_mean_contrastive,r3,1,62,interior
 arm7_esm2_mean_contrastive,r3,2,65,interior
