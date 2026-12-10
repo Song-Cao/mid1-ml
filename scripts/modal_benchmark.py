@@ -245,7 +245,11 @@ def run_pair_sweep(git_commit: str) -> dict[str, object]:
     retries=10,
     volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
 )
-def run_pooled_ablation(git_commit: str) -> dict[str, object]:
+def run_pooled_ablation(
+    git_commit: str,
+    arms_to_run: tuple[str, ...] | None = None,
+    folds_to_run: tuple[int, ...] | None = None,
+) -> dict[str, object]:
     """Train arms 7 and 10 on pooled rounds against the unchanged r3 folds."""
     import os
     import sys
@@ -262,6 +266,10 @@ def run_pooled_ablation(git_commit: str) -> dict[str, object]:
         FEATURES / "features",
         OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
         OUTPUTS / "pooled_round_ablation",
+        persist=benchmark_volume.commit,
+        cache_root=OUTPUTS / "cache",
+        arms_to_run=arms_to_run,
+        folds_to_run=folds_to_run,
     )
     benchmark_volume.commit()
     files = [path for path in output.rglob("*") if path.is_file()]
@@ -380,6 +388,18 @@ def main(mode: str = "stage2", force: bool = False) -> None:
         result = run_pair_sweep.remote(GIT_COMMIT)
     elif mode == "pooled":
         result = run_pooled_ablation.remote(GIT_COMMIT)
+    elif mode == "pooled_arm7":
+        result = run_pooled_ablation.remote(
+            GIT_COMMIT, ("arm7_pooled_rounds",), None
+        )
+    elif mode == "pooled_arm10_folds123":
+        result = run_pooled_ablation.remote(
+            GIT_COMMIT, ("arm10_pooled_rounds",), (0, 1, 2)
+        )
+    elif mode == "pooled_arm10_folds45":
+        result = run_pooled_ablation.remote(
+            GIT_COMMIT, ("arm10_pooled_rounds",), (3, 4)
+        )
     elif mode == "esmc":
         result = run_esmc_cnn.remote(GIT_COMMIT)
     elif mode == "l40s_production_fold":
@@ -387,7 +407,8 @@ def main(mode: str = "stage2", force: bool = False) -> None:
     else:
         raise ValueError(
             "mode must be gpu, stage2, stage2_fold5, stage3, arm5_folds123, "
-            "arm5_folds45, arm8, arm9, pair_sweep, pooled, esmc, or "
+            "arm5_folds45, arm8, arm9, pair_sweep, pooled, pooled_arm7, "
+            "pooled_arm10_folds123, pooled_arm10_folds45, esmc, or "
             "l40s_production_fold"
         )
     print(json.dumps(result, indent=2, sort_keys=True))

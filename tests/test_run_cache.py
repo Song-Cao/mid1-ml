@@ -1,14 +1,35 @@
 import pandas as pd
 import pytest
+import torch
 
 from mid1.benchmark import validate_neural_config
 from mid1.models.baselines import assert_interior_ridge_alpha
 from mid1.run_cache import (
     feature_content_hash,
+    load_phase_checkpoint,
+    phase_checkpoint_writer,
     read_work_unit,
     work_unit_identity,
     write_work_unit,
 )
+
+
+def test_phase_checkpoint_is_atomic_persisted_and_resumable(tmp_path):
+    checkpoint = tmp_path / "selection.pt"
+    commits = []
+    phase_checkpoint_writer(checkpoint, lambda: commits.append("commit"))(
+        {"epoch": 20, "model_state": {"weight": torch.tensor([1.0])}}
+    )
+    loaded = load_phase_checkpoint(
+        checkpoint, device=torch.device("cpu"), force=False
+    )
+    assert commits == ["commit"]
+    assert loaded is not None
+    assert loaded["epoch"] == 20
+    assert torch.equal(loaded["model_state"]["weight"], torch.tensor([1.0]))
+    assert load_phase_checkpoint(
+        checkpoint, device=torch.device("cpu"), force=True
+    ) is None
 
 
 def test_work_unit_cache_is_content_addressed_and_round_trips(tmp_path):

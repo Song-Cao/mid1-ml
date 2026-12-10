@@ -9,7 +9,6 @@ import os
 import resource
 import shutil
 import time
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Callable
 
@@ -43,6 +42,8 @@ from mid1.neural_training import (
 )
 from mid1.run_cache import (
     feature_content_hash,
+    load_phase_checkpoint,
+    phase_checkpoint_writer,
     read_work_unit,
     work_unit_identity,
     write_work_unit,
@@ -67,34 +68,6 @@ _FEATURE_FILES = {
     "residue": "residue_esm2.npy",
     "delta": "residue_delta_esm2.npy",
 }
-
-
-def _load_phase_checkpoint(
-    path: Path, *, device: torch.device, force: bool
-) -> Mapping[str, object] | None:
-    """Load an incomplete or completed intra-fold phase checkpoint."""
-    if force or not path.exists():
-        return None
-    print(f"resuming phase checkpoint: {path.name}", flush=True)
-    state = torch.load(path, map_location=device, weights_only=False)
-    if not isinstance(state, dict):
-        raise ValueError(f"invalid phase checkpoint: {path}")
-    return state
-
-
-def _phase_checkpoint_writer(
-    path: Path, persist: Callable[[], None] | None
-) -> Callable[[Mapping[str, object]], None]:
-    """Return an atomic writer that immediately commits a phase checkpoint."""
-    def write(state: Mapping[str, object]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(f".tmp-{os.getpid()}.pt")
-        torch.save(dict(state), temporary)
-        os.replace(temporary, path)
-        if persist is not None:
-            persist()
-
-    return write
 
 
 def _block_content_hash(feature_root: Path, block_names: tuple[str, ...]) -> str:
@@ -699,10 +672,10 @@ def train_gpu_arms(
                     batch_size=int(neural["batch_size"]),
                     seed=seed + fold,
                     device=device,
-                    resume_state=_load_phase_checkpoint(
+                    resume_state=load_phase_checkpoint(
                         selection_phase_path, device=device, force=force
                     ),
-                    checkpoint_callback=_phase_checkpoint_writer(
+                    checkpoint_callback=phase_checkpoint_writer(
                         selection_phase_path, persist
                     ),
                 )
@@ -719,10 +692,10 @@ def train_gpu_arms(
                     batch_size=int(neural["batch_size"]),
                     seed=seed + fold,
                     device=device,
-                    resume_state=_load_phase_checkpoint(
+                    resume_state=load_phase_checkpoint(
                         refit_phase_path, device=device, force=force
                     ),
-                    checkpoint_callback=_phase_checkpoint_writer(
+                    checkpoint_callback=phase_checkpoint_writer(
                         refit_phase_path, persist
                     ),
                 )
@@ -765,10 +738,10 @@ def train_gpu_arms(
                     pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
                     seed=seed + fold,
                     device=device,
-                    resume_state=_load_phase_checkpoint(
+                    resume_state=load_phase_checkpoint(
                         selection_phase_path, device=device, force=force
                     ),
-                    checkpoint_callback=_phase_checkpoint_writer(
+                    checkpoint_callback=phase_checkpoint_writer(
                         selection_phase_path, persist
                     ),
                 )
@@ -794,10 +767,10 @@ def train_gpu_arms(
                     pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
                     seed=seed + fold,
                     device=device,
-                    resume_state=_load_phase_checkpoint(
+                    resume_state=load_phase_checkpoint(
                         refit_phase_path, device=device, force=force
                     ),
-                    checkpoint_callback=_phase_checkpoint_writer(
+                    checkpoint_callback=phase_checkpoint_writer(
                         refit_phase_path, persist
                     ),
                 )

@@ -7,9 +7,10 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import pandas as pd
+import torch
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,37 @@ def read_work_unit(cache_root: str | Path, identity: CacheIdentity) -> pd.DataFr
     return table
 
 
+def load_phase_checkpoint(
+    path: str | Path, *, device: torch.device, force: bool
+) -> Mapping[str, object] | None:
+    """Load one resumable intra-fold training phase checkpoint."""
+    source = Path(path)
+    if force or not source.exists():
+        return None
+    print(f"resuming phase checkpoint: {source.name}", flush=True)
+    state = torch.load(source, map_location=device, weights_only=False)
+    if not isinstance(state, dict):
+        raise ValueError(f"invalid phase checkpoint: {source}")
+    return state
+
+
+def phase_checkpoint_writer(
+    path: str | Path, persist: Callable[[], None] | None
+) -> Callable[[Mapping[str, object]], None]:
+    """Return an atomic writer that immediately persists a training phase."""
+    destination = Path(path)
+
+    def write(state: Mapping[str, object]) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_suffix(f".tmp-{os.getpid()}.pt")
+        torch.save(dict(state), temporary)
+        os.replace(temporary, destination)
+        if persist is not None:
+            persist()
+
+    return write
+
+
 def _hash_json(value: Any) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
@@ -136,6 +168,8 @@ __all__ = [
     "CacheIdentity",
     "cache_path",
     "feature_content_hash",
+    "load_phase_checkpoint",
+    "phase_checkpoint_writer",
     "read_work_unit",
     "sha256_file",
     "work_unit_identity",
