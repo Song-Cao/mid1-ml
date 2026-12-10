@@ -69,17 +69,9 @@ image = image.add_local_file(
 )
 
 
-@app.function(
-    image=image,
-    cpu=32,
-    memory=65536,
-    timeout=10800,
-    volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
-)
-def run_cpu_arms(git_commit: str) -> dict[str, object]:
-    """Run the unchanged CPU benchmark grid with high parallelism and persist it."""
+def _run_arm10_fold1_l40s(git_commit: str) -> dict[str, object]:
+    """Run the real arm-10 fold-1 work unit on the production cache."""
     import os
-    import shutil
     import sys
     import time
 
@@ -98,19 +90,48 @@ def run_cpu_arms(git_commit: str) -> dict[str, object]:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    run = module.train_cpu_arms(str(CONTAINER / "configs" / "benchmark.yaml"))
-    destination = OUTPUTS / "benchmark_cpu_arms"
-    if destination.exists():
-        shutil.rmtree(destination)
-    shutil.copytree(run, destination)
-    for name in ("benchmark_main_cpu.csv", "benchmark_cpu_hyperparameters.csv"):
-        shutil.copy2(CONTAINER / "results" / "tables" / name, destination / name)
+    output = module.train_gpu_arms(
+        str(CONTAINER / "configs" / "benchmark.yaml"),
+        str(OUTPUTS / "benchmark_gpu_arms"),
+        persist=benchmark_volume.commit,
+        arms_to_run=("arm10_esm2_residue_ct",),
+        force=False,
+        cache_root=OUTPUTS / "cache",
+        folds_to_run=(0,),
+        selection_root=OUTPUTS / "benchmark_gpu_arms",
+    )
     benchmark_volume.commit()
+    history = module.pd.read_csv(
+        output / "arm10_esm2_residue_ct_fold0_history.csv"
+    )
+    total_fold_seconds = float(history["fold_wall_clock_seconds"].max())
     return {
         "git_commit": git_commit,
-        "wall_clock_seconds": time.perf_counter() - started,
-        "files": sum(path.is_file() for path in destination.rglob("*")),
+        "requested_gpu_class": "L40S",
+        "actual_gpu_class": module.torch.cuda.get_device_name(),
+        "mean_epoch_seconds": float(history["epoch_seconds"].mean()),
+        "median_epoch_seconds": float(history["epoch_seconds"].median()),
+        "total_fold_seconds": total_fold_seconds,
+        "peak_rss_gib": float(history["peak_rss_gib"].max()),
+        "average_cpu_cores": float(history["average_cpu_cores"].max()),
+        "selected_epoch": int(history["selected_epoch"].iloc[0]),
+        "stopping_bound": str(history["stopping_bound"].iloc[0]),
+        "container_wall_clock_seconds": time.perf_counter() - started,
     }
+
+
+@app.function(
+    image=image,
+    gpu="L40S",
+    cpu=4,
+    memory=16384,
+    timeout=86400,
+    retries=10,
+    volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
+)
+def run_arm10_fold1_l40s(git_commit: str) -> dict[str, object]:
+    """Run and measure arm-10 fold 1 on a right-sized L40S container."""
+    return _run_arm10_fold1_l40s(git_commit)
 
 
 @app.function(
@@ -287,9 +308,7 @@ def main(mode: str = "stage2", force: bool = False) -> None:
     """Launch the requested persistent benchmark worker."""
     if GIT_COMMIT is None:
         raise RuntimeError("run from a git worktree")
-    if mode == "cpu":
-        result = run_cpu_arms.remote(GIT_COMMIT)
-    elif mode == "gpu":
+    if mode == "gpu":
         result = run_gpu_arms.remote(
             GIT_COMMIT,
             (
@@ -323,8 +342,11 @@ def main(mode: str = "stage2", force: bool = False) -> None:
         result = run_pooled_ablation.remote(GIT_COMMIT)
     elif mode == "esmc":
         result = run_esmc_cnn.remote(GIT_COMMIT)
+    elif mode == "l40s_production_fold":
+        result = run_arm10_fold1_l40s.remote(GIT_COMMIT)
     else:
         raise ValueError(
-            "mode must be cpu, gpu, stage2, stage3, pair_sweep, pooled or esmc"
+            "mode must be gpu, stage2, stage3, pair_sweep, pooled, esmc, or "
+            "l40s_production_fold"
         )
     print(json.dumps(result, indent=2, sort_keys=True))

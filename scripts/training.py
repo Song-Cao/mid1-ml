@@ -6,8 +6,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import resource
 import shutil
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Callable
 
@@ -65,6 +67,34 @@ _FEATURE_FILES = {
     "residue": "residue_esm2.npy",
     "delta": "residue_delta_esm2.npy",
 }
+
+
+def _load_phase_checkpoint(
+    path: Path, *, device: torch.device, force: bool
+) -> Mapping[str, object] | None:
+    """Load an incomplete or completed intra-fold phase checkpoint."""
+    if force or not path.exists():
+        return None
+    print(f"resuming phase checkpoint: {path.name}", flush=True)
+    state = torch.load(path, map_location=device, weights_only=False)
+    if not isinstance(state, dict):
+        raise ValueError(f"invalid phase checkpoint: {path}")
+    return state
+
+
+def _phase_checkpoint_writer(
+    path: Path, persist: Callable[[], None] | None
+) -> Callable[[Mapping[str, object]], None]:
+    """Return an atomic writer that immediately commits a phase checkpoint."""
+    def write(state: Mapping[str, object]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(f".tmp-{os.getpid()}.pt")
+        torch.save(dict(state), temporary)
+        os.replace(temporary, path)
+        if persist is not None:
+            persist()
+
+    return write
 
 
 def _block_content_hash(feature_root: Path, block_names: tuple[str, ...]) -> str:
@@ -419,6 +449,8 @@ def train_gpu_arms(
     arms_to_run: tuple[str, ...] | None = None,
     force: bool = False,
     cache_root: str | Path | None = None,
+    folds_to_run: tuple[int, ...] | None = None,
+    selection_root: str | Path | None = None,
 ) -> Path:
     """Train arms 5, 7, 8, 9 and 10 in one CUDA process and persist all outputs."""
     started = time.perf_counter()
@@ -461,6 +493,29 @@ def train_gpu_arms(
     selected_path = output / "selected_hyperparameters.json"
     grid_path = output / "hyperparameter_grid.csv"
     selection_provenance_path = output / "selection_provenance.json"
+    if selection_root is not None:
+        selection_source = Path(selection_root)
+        required_selection_files = (
+            "selected_hyperparameters.json",
+            "hyperparameter_grid.csv",
+            "selection_provenance.json",
+        )
+        missing_selection_files = [
+            name for name in required_selection_files if not (selection_source / name).exists()
+        ]
+        if missing_selection_files:
+            raise FileNotFoundError(
+                "selection_root is incomplete: " + ", ".join(missing_selection_files)
+            )
+        for name in (
+            "selected_hyperparameters.json",
+            "hyperparameter_grid.csv",
+            "hyperparameter_history.csv",
+            "selection_provenance.json",
+        ):
+            source = selection_source / name
+            if source.exists():
+                shutil.copy2(source, output / name)
     selection_identity = work_unit_identity(
         "neural_hyperparameter_selection",
         "r3",
@@ -544,11 +599,19 @@ def train_gpu_arms(
     pair_predictions = []
     epoch_selections = []
     arms = tuple(specification for specification in all_arms if specification[0] in requested)
+    requested_folds = tuple(
+        range(int(config["n_folds"])) if folds_to_run is None else folds_to_run
+    )
+    invalid_folds = [
+        fold for fold in requested_folds if fold < 0 or fold >= int(config["n_folds"])
+    ]
+    if invalid_folds:
+        raise ValueError(f"fold indices out of range: {invalid_folds}")
     for arm, block, objective, use_first_fitness in arms:
         print(f"training {arm}", flush=True)
         arm_features = features[block]
         parameters = selected[arm]
-        for fold in range(int(config["n_folds"])):
+        for fold in requested_folds:
             print(f"{arm} fold {fold + 1}/{config['n_folds']}", flush=True)
             fold_stem = output / f"{arm}_fold{fold}"
             prediction_path = Path(f"{fold_stem}_predictions.csv")
@@ -577,6 +640,9 @@ def train_gpu_arms(
                 feature_hash=block_hashes[block],
                 split_seed=seed,
             )
+            phase_root = cache_directory / "intra_fold"
+            selection_phase_path = phase_root / f"{identity.key}__selection.pt"
+            refit_phase_path = phase_root / f"{identity.key}__refit.pt"
             cached = None if force else read_work_unit(cache_directory, identity)
             if cached is not None:
                 if not history_path.exists():
@@ -608,6 +674,8 @@ def train_gpu_arms(
                     pair_predictions.append(pd.read_parquet(pair_path))
                 continue
             torch.manual_seed(seed + fold)
+            fold_started = time.perf_counter()
+            usage_started = resource.getrusage(resource.RUSAGE_SELF)
             training_rows, test_rows = fold_rows(membership, fold)
             fitting, validation = internal_variant_split(
                 training_rows,
@@ -630,6 +698,12 @@ def train_gpu_arms(
                     batch_size=int(neural["batch_size"]),
                     seed=seed + fold,
                     device=device,
+                    resume_state=_load_phase_checkpoint(
+                        selection_phase_path, device=device, force=force
+                    ),
+                    checkpoint_callback=_phase_checkpoint_writer(
+                        selection_phase_path, persist
+                    ),
                 )
                 best_epoch = selected_epoch(selection_history)
                 torch.manual_seed(seed + fold)
@@ -644,6 +718,12 @@ def train_gpu_arms(
                     batch_size=int(neural["batch_size"]),
                     seed=seed + fold,
                     device=device,
+                    resume_state=_load_phase_checkpoint(
+                        refit_phase_path, device=device, force=force
+                    ),
+                    checkpoint_callback=_phase_checkpoint_writer(
+                        refit_phase_path, persist
+                    ),
                 )
                 parent_prediction = absolute_predict(
                     model,
@@ -684,6 +764,12 @@ def train_gpu_arms(
                     pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
                     seed=seed + fold,
                     device=device,
+                    resume_state=_load_phase_checkpoint(
+                        selection_phase_path, device=device, force=force
+                    ),
+                    checkpoint_callback=_phase_checkpoint_writer(
+                        selection_phase_path, persist
+                    ),
                 )
                 best_epoch = selected_epoch(selection_history)
                 torch.manual_seed(seed + fold)
@@ -707,6 +793,12 @@ def train_gpu_arms(
                     pair_epoch_fraction=float(neural["pair_epoch_fraction"]),
                     seed=seed + fold,
                     device=device,
+                    resume_state=_load_phase_checkpoint(
+                        refit_phase_path, device=device, force=force
+                    ),
+                    checkpoint_callback=_phase_checkpoint_writer(
+                        refit_phase_path, persist
+                    ),
                 )
                 first = np.full(len(test_rows), parent_row, dtype=np.int64)
                 parent_prediction = contrastive_predict(
@@ -793,6 +885,18 @@ def train_gpu_arms(
                     history["eligible_training_pairs"] = pair_count
                 fold_histories.append(history)
             fold_history = pd.concat(fold_histories, ignore_index=True)
+            fold_wall_clock_seconds = time.perf_counter() - fold_started
+            usage_finished = resource.getrusage(resource.RUSAGE_SELF)
+            cpu_seconds = (
+                usage_finished.ru_utime
+                + usage_finished.ru_stime
+                - usage_started.ru_utime
+                - usage_started.ru_stime
+            )
+            peak_rss_gib = usage_finished.ru_maxrss / (1024.0**2)
+            fold_history["fold_wall_clock_seconds"] = fold_wall_clock_seconds
+            fold_history["peak_rss_gib"] = peak_rss_gib
+            fold_history["average_cpu_cores"] = cpu_seconds / fold_wall_clock_seconds
             histories.append(fold_history)
             torch.save(model.state_dict(), checkpoint_path)
             fold_predictions = []
@@ -824,8 +928,13 @@ def train_gpu_arms(
                     "stopping_bound": bound,
                     "selection_epochs": int(selection_history["epoch"].max()),
                     "refit_training_variants": int(len(training_rows)),
+                    "fold_wall_clock_seconds": fold_wall_clock_seconds,
+                    "peak_rss_gib": peak_rss_gib,
+                    "average_cpu_cores": cpu_seconds / fold_wall_clock_seconds,
                 },
             )
+            selection_phase_path.unlink(missing_ok=True)
+            refit_phase_path.unlink(missing_ok=True)
             if persist is not None:
                 persist()
         for scheme in (["parent", "mean_training_anchors"] if objective == "contrastive" else ["parent"]):

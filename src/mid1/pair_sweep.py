@@ -36,8 +36,9 @@ def train_pair_distance_sweep(
     feature_root: str | Path,
     selected_hyperparameters: str | Path,
     output_root: str | Path,
+    folds: tuple[int, ...] = (0,),
 ) -> Path:
-    """Refit arm 7 over the configured construct-distance thresholds on split A."""
+    """Refit arm 7 thresholds as a fold-1-only sensitivity check by default."""
     started = time.perf_counter()
     config = load_config(config_path)
     seed = int(config["seed"])
@@ -71,7 +72,9 @@ def train_pair_distance_sweep(
             continue  # the primary arm-7 run is the threshold-5 member of this sweep
         threshold_label = "unlimited" if threshold is None else str(threshold)
         arm = f"arm7_pair_distance_{threshold_label}"
-        for fold in range(int(config["n_folds"])):
+        for fold in folds:
+            if fold < 0 or fold >= int(config["n_folds"]):
+                raise ValueError(f"fold index out of range: {fold}")
             training, test = fold_rows(membership, fold)
             fitting, validation = internal_variant_split(
                 training,
@@ -128,7 +131,8 @@ def train_pair_distance_sweep(
             )
             epoch_selections.append(
                 {"arm": arm, "round_id": "r3", "fold": fold,
-                 "selected_epoch": best_epoch, "stopping_bound": bound}
+                 "selected_epoch": best_epoch, "stopping_bound": bound,
+                 "analysis_scope": "single_fold_sensitivity"}
             )
             for phase, phase_history in (
                 ("selection", selection_history), ("full_fold_refit", refit_history)
@@ -141,6 +145,7 @@ def train_pair_distance_sweep(
                 history["selected_epoch"] = best_epoch
                 history["stopping_bound"] = bound
                 history["eligible_training_pairs"] = pair_count
+                history["analysis_scope"] = "single_fold_sensitivity"
                 histories.append(history)
             torch.save(model.state_dict(), output / f"{arm}_fold{fold}.pt")
             parent_rows = np.full(len(test), parent_row, dtype=np.int64)
@@ -165,6 +170,7 @@ def train_pair_distance_sweep(
                 frame["arm"] = arm
                 frame["anchor_scheme"] = scheme
                 frame["is_parent"] = False
+                frame["analysis_scope"] = "single_fold_sensitivity"
                 prediction_frames.append(frame)
         for scheme in ("parent",):
             parent = records.iloc[[parent_row]][
@@ -175,6 +181,7 @@ def train_pair_distance_sweep(
             parent["arm"] = arm
             parent["anchor_scheme"] = scheme
             parent["is_parent"] = True
+            parent["analysis_scope"] = "single_fold_sensitivity"
             prediction_frames.append(parent)
     pd.concat(prediction_frames, ignore_index=True).to_csv(output / "predictions.csv", index=False)
     pd.concat(histories, ignore_index=True).to_csv(output / "epoch_metrics.csv", index=False)

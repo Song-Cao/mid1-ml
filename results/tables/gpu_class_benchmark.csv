@@ -1,0 +1,2 @@
+gpu_class,status,completed,container_cpu,container_memory_gib,mean_epoch_seconds,total_fold_seconds,fold_time_display,peak_rss_gib,average_cpu_cores,gpu_rate_per_second,cpu_rate_per_core_second,memory_rate_per_gib_second,total_rate_per_second,cost_per_fold_usd,cost_bound,notes
+T4,preempted_no_cache,False,8,64,,,">4h",,,0.000164,0.0000131,0.00000222,0.00041088,5.916672,lower_bound,"Preempted after more than four hours before the production cache write; no retry."

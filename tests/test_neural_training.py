@@ -69,3 +69,84 @@ def test_absolute_refit_uses_every_training_variant_for_selected_epochs():
     assert history["epoch"].tolist() == [1, 2, 3]
     assert history["pairs_seen"].tolist() == [8, 8, 8]
     assert history["validation_loss"].isna().all()
+
+
+def test_absolute_training_resumes_exactly_from_intra_fold_checkpoint():
+    features = np.arange(12, dtype=np.float32).reshape(12, 1) / 10.0
+    targets = np.square(features[:, 0]).astype(np.float32)
+    parameters = {"learning_rate": 1e-2, "weight_decay": 1e-4}
+
+    torch.manual_seed(19)
+    uninterrupted_model, uninterrupted_history, uninterrupted_loss = train_absolute(
+        ScalarLinear(1, 1),
+        features,
+        targets,
+        np.arange(10),
+        np.arange(10, 12),
+        parameters=parameters,
+        maximum_epochs=6,
+        minimum_epochs=6,
+        patience=10,
+        batch_size=3,
+        seed=23,
+        device=torch.device("cpu"),
+    )
+
+    saved_state: dict[str, object] = {}
+
+    def interrupt_after_epoch_two(state):
+        saved_state.update(state)
+        if int(state["epoch"]) == 2:
+            raise RuntimeError("simulated preemption")
+
+    torch.manual_seed(19)
+    with np.testing.assert_raises_regex(RuntimeError, "simulated preemption"):
+        train_absolute(
+            ScalarLinear(1, 1),
+            features,
+            targets,
+            np.arange(10),
+            np.arange(10, 12),
+            parameters=parameters,
+            maximum_epochs=6,
+            minimum_epochs=6,
+            patience=10,
+            batch_size=3,
+            seed=23,
+            device=torch.device("cpu"),
+            checkpoint_callback=interrupt_after_epoch_two,
+            checkpoint_interval=2,
+        )
+    assert int(saved_state["epoch"]) == 2
+    assert {"model_state", "optimizer_state", "torch_rng_state", "numpy_rng_state"}.issubset(
+        saved_state
+    )
+    assert {"best_state", "best_loss", "stale"}.issubset(saved_state)
+
+    torch.manual_seed(19)
+    resumed_model, resumed_history, resumed_loss = train_absolute(
+        ScalarLinear(1, 1),
+        features,
+        targets,
+        np.arange(10),
+        np.arange(10, 12),
+        parameters=parameters,
+        maximum_epochs=6,
+        minimum_epochs=6,
+        patience=10,
+        batch_size=3,
+        seed=23,
+        device=torch.device("cpu"),
+        resume_state=saved_state,
+    )
+    np.testing.assert_allclose(
+        resumed_history[["train_loss", "validation_loss", "pairs_seen"]],
+        uninterrupted_history[["train_loss", "validation_loss", "pairs_seen"]],
+        rtol=0,
+        atol=0,
+    )
+    assert resumed_loss == uninterrupted_loss
+    for resumed, uninterrupted in zip(
+        resumed_model.parameters(), uninterrupted_model.parameters()
+    ):
+        torch.testing.assert_close(resumed, uninterrupted, rtol=0, atol=0)

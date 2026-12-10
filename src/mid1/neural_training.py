@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import time
 from collections.abc import Callable, Mapping
 from typing import Union
 
@@ -14,6 +15,93 @@ from torch import nn
 from mid1.datasets import pair_index_arrays
 
 FeatureArray = Union[np.ndarray, torch.Tensor]
+CheckpointCallback = Callable[[Mapping[str, object]], None]
+
+
+def _checkpoint_state(
+    model: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    *,
+    epoch: int,
+    history: list[dict[str, float | int]],
+    numpy_rng: np.random.Generator | None,
+    completed: bool,
+    best_state: Mapping[str, torch.Tensor] | None = None,
+    best_loss: float | None = None,
+    stale: int | None = None,
+) -> dict[str, object]:
+    """Capture enough state to continue a training phase exactly."""
+    state: dict[str, object] = {
+        "version": 1,
+        "epoch": int(epoch),
+        "completed": bool(completed),
+        "model_state": copy.deepcopy(model.state_dict()),
+        "optimizer_state": copy.deepcopy(optimizer.state_dict()),
+        "torch_rng_state": torch.get_rng_state(),
+        "cuda_rng_states": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+        "history": copy.deepcopy(history),
+    }
+    if numpy_rng is not None:
+        state["numpy_rng_state"] = copy.deepcopy(numpy_rng.bit_generator.state)
+    if best_state is not None:
+        state["best_state"] = copy.deepcopy(dict(best_state))
+    if best_loss is not None:
+        state["best_loss"] = float(best_loss)
+    if stale is not None:
+        state["stale"] = int(stale)
+    return state
+
+
+def _restore_checkpoint(
+    state: Mapping[str, object],
+    model: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    *,
+    numpy_rng: np.random.Generator | None,
+) -> tuple[int, list[dict[str, float | int]]]:
+    """Restore model, optimiser, RNG and history from a phase checkpoint."""
+    if int(state.get("version", -1)) != 1:
+        raise ValueError("unsupported neural checkpoint version")
+    model.load_state_dict(state["model_state"])  # type: ignore[arg-type]
+    optimizer.load_state_dict(state["optimizer_state"])  # type: ignore[arg-type]
+    torch.set_rng_state(state["torch_rng_state"])  # type: ignore[arg-type]
+    cuda_states = state.get("cuda_rng_states", [])
+    if torch.cuda.is_available() and cuda_states:
+        torch.cuda.set_rng_state_all(cuda_states)  # type: ignore[arg-type]
+    if numpy_rng is not None and "numpy_rng_state" in state:
+        numpy_rng.bit_generator.state = copy.deepcopy(state["numpy_rng_state"])
+    history = copy.deepcopy(state.get("history", []))
+    if not isinstance(history, list):
+        raise ValueError("neural checkpoint history must be a list")
+    return int(state["epoch"]), history
+
+
+def _write_phase_checkpoint(
+    callback: CheckpointCallback | None,
+    state: Mapping[str, object],
+    *,
+    epoch: int,
+    interval: int,
+    improved: bool = False,
+    completed: bool = False,
+) -> None:
+    """Persist at fixed intervals, validation improvements, and phase completion."""
+    if callback is not None and (improved or completed or epoch % interval == 0):
+        callback(state)
+
+
+def _start_epoch_timer(device: torch.device) -> float:
+    """Synchronize CUDA and return a wall-clock epoch start time."""
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    return time.perf_counter()
+
+
+def _elapsed_epoch_seconds(started: float, device: torch.device) -> float:
+    """Return synchronized wall time for one training and validation epoch."""
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    return time.perf_counter() - started
 
 
 def _pair_epoch_slices(pair_count: int, fraction: float, seed: int) -> list[np.ndarray]:
@@ -66,6 +154,9 @@ def train_absolute(
     batch_size: int,
     seed: int,
     device: torch.device,
+    resume_state: Mapping[str, object] | None = None,
+    checkpoint_callback: CheckpointCallback | None = None,
+    checkpoint_interval: int = 20,
 ) -> tuple[nn.Module, pd.DataFrame, float]:
     """Fit an absolute model and retain the lowest variant-validation MSE state."""
     model = model.to(device)
@@ -78,8 +169,21 @@ def train_absolute(
     best_loss = np.inf
     best_state = copy.deepcopy(model.state_dict())
     stale = 0
-    history = []
-    for epoch in range(1, maximum_epochs + 1):
+    history: list[dict[str, float | int]] = []
+    start_epoch = 1
+    if resume_state is not None:
+        restored_epoch, history = _restore_checkpoint(
+            resume_state, model, optimizer, numpy_rng=rng
+        )
+        best_loss = float(resume_state["best_loss"])
+        best_state = copy.deepcopy(resume_state["best_state"])
+        stale = int(resume_state["stale"])
+        if bool(resume_state.get("completed", False)):
+            model.load_state_dict(best_state)
+            return model, pd.DataFrame(history), float(best_loss)
+        start_epoch = restored_epoch + 1
+    for epoch in range(start_epoch, maximum_epochs + 1):
+        epoch_started = _start_epoch_timer(device)
         model.train()
         order = rng.permutation(fitting_rows)
         total_loss, total_count = 0.0, 0
@@ -103,14 +207,38 @@ def train_absolute(
                 "train_loss": total_loss / total_count,
                 "validation_loss": validation_loss,
                 "pairs_seen": total_count,
+                "epoch_seconds": _elapsed_epoch_seconds(epoch_started, device),
             }
         )
-        if validation_loss < best_loss:
+        improved = validation_loss < best_loss
+        if improved:
             best_loss = validation_loss
             best_state = copy.deepcopy(model.state_dict())
             stale = 0
         else:
             stale += 1
+        phase_complete = epoch >= maximum_epochs or (
+            epoch > minimum_epochs and stale >= patience
+        )
+        state = _checkpoint_state(
+            model,
+            optimizer,
+            epoch=epoch,
+            history=history,
+            numpy_rng=rng,
+            completed=phase_complete,
+            best_state=best_state,
+            best_loss=float(best_loss),
+            stale=stale,
+        )
+        _write_phase_checkpoint(
+            checkpoint_callback,
+            state,
+            epoch=epoch,
+            interval=checkpoint_interval,
+            improved=improved,
+            completed=phase_complete,
+        )
         if epoch > minimum_epochs and stale >= patience:
             break
     model.load_state_dict(best_state)
@@ -169,6 +297,9 @@ def train_contrastive(
     pair_epoch_fraction: float,
     seed: int,
     device: torch.device,
+    resume_state: Mapping[str, object] | None = None,
+    checkpoint_callback: CheckpointCallback | None = None,
+    checkpoint_interval: int = 20,
 ) -> tuple[nn.Module, pd.DataFrame, float, int]:
     """Fit on globally shuffled within-training pairs and early-stop on validation pairs."""
     train_first, train_second = pair_index_arrays(
@@ -189,8 +320,21 @@ def train_contrastive(
     best_loss = np.inf
     best_state = copy.deepcopy(model.state_dict())
     stale = 0
-    history = []
-    for epoch in range(1, maximum_epochs + 1):
+    history: list[dict[str, float | int]] = []
+    start_epoch = 1
+    if resume_state is not None:
+        restored_epoch, history = _restore_checkpoint(
+            resume_state, model, optimizer, numpy_rng=None
+        )
+        best_loss = float(resume_state["best_loss"])
+        best_state = copy.deepcopy(resume_state["best_state"])
+        stale = int(resume_state["stale"])
+        if bool(resume_state.get("completed", False)):
+            model.load_state_dict(best_state)
+            return model, pd.DataFrame(history), float(best_loss), int(len(train_first))
+        start_epoch = restored_epoch + 1
+    for epoch in range(start_epoch, maximum_epochs + 1):
+        epoch_started = _start_epoch_timer(device)
         model.train()
         selected = pair_slices[(epoch - 1) % len(pair_slices)]
         total_loss, total_count = 0.0, 0
@@ -231,14 +375,38 @@ def train_contrastive(
                 "train_loss": total_loss / total_count,
                 "validation_loss": validation_loss,
                 "pairs_seen": total_count,
+                "epoch_seconds": _elapsed_epoch_seconds(epoch_started, device),
             }
         )
-        if validation_loss < best_loss:
+        improved = validation_loss < best_loss
+        if improved:
             best_loss = validation_loss
             best_state = copy.deepcopy(model.state_dict())
             stale = 0
         else:
             stale += 1
+        phase_complete = epoch >= maximum_epochs or (
+            epoch > minimum_epochs and stale >= patience
+        )
+        state = _checkpoint_state(
+            model,
+            optimizer,
+            epoch=epoch,
+            history=history,
+            numpy_rng=None,
+            completed=phase_complete,
+            best_state=best_state,
+            best_loss=float(best_loss),
+            stale=stale,
+        )
+        _write_phase_checkpoint(
+            checkpoint_callback,
+            state,
+            epoch=epoch,
+            interval=checkpoint_interval,
+            improved=improved,
+            completed=phase_complete,
+        )
         if epoch > minimum_epochs and stale >= patience:
             break
     model.load_state_dict(best_state)
@@ -275,6 +443,9 @@ def fit_absolute_epochs(
     batch_size: int,
     seed: int,
     device: torch.device,
+    resume_state: Mapping[str, object] | None = None,
+    checkpoint_callback: CheckpointCallback | None = None,
+    checkpoint_interval: int = 20,
 ) -> tuple[nn.Module, pd.DataFrame]:
     """Refit an absolute model on all training variants for a fixed epoch count."""
     model = model.to(device)
@@ -285,7 +456,16 @@ def fit_absolute_epochs(
     )
     rng = np.random.default_rng(seed)
     history: list[dict[str, float | int]] = []
-    for epoch in range(1, epochs + 1):
+    start_epoch = 1
+    if resume_state is not None:
+        restored_epoch, history = _restore_checkpoint(
+            resume_state, model, optimizer, numpy_rng=rng
+        )
+        if bool(resume_state.get("completed", False)):
+            return model, pd.DataFrame(history)
+        start_epoch = restored_epoch + 1
+    for epoch in range(start_epoch, epochs + 1):
+        epoch_started = _start_epoch_timer(device)
         model.train()
         order = rng.permutation(fitting_rows)
         total_loss, total_count = 0.0, 0
@@ -306,7 +486,24 @@ def fit_absolute_epochs(
                 "train_loss": total_loss / total_count,
                 "validation_loss": np.nan,
                 "pairs_seen": total_count,
+                "epoch_seconds": _elapsed_epoch_seconds(epoch_started, device),
             }
+        )
+        phase_complete = epoch >= epochs
+        state = _checkpoint_state(
+            model,
+            optimizer,
+            epoch=epoch,
+            history=history,
+            numpy_rng=rng,
+            completed=phase_complete,
+        )
+        _write_phase_checkpoint(
+            checkpoint_callback,
+            state,
+            epoch=epoch,
+            interval=checkpoint_interval,
+            completed=phase_complete,
         )
     return model, pd.DataFrame(history)
 
@@ -327,6 +524,9 @@ def fit_contrastive_epochs(
     pair_epoch_fraction: float,
     seed: int,
     device: torch.device,
+    resume_state: Mapping[str, object] | None = None,
+    checkpoint_callback: CheckpointCallback | None = None,
+    checkpoint_interval: int = 20,
 ) -> tuple[nn.Module, pd.DataFrame, int]:
     """Refit a contrastive model on all training pairs for a fixed epoch count."""
     train_first, train_second = pair_index_arrays(
@@ -342,7 +542,16 @@ def fit_contrastive_epochs(
         weight_decay=float(parameters["weight_decay"]),
     )
     history: list[dict[str, float | int]] = []
-    for epoch in range(1, epochs + 1):
+    start_epoch = 1
+    if resume_state is not None:
+        restored_epoch, history = _restore_checkpoint(
+            resume_state, model, optimizer, numpy_rng=None
+        )
+        if bool(resume_state.get("completed", False)):
+            return model, pd.DataFrame(history), int(len(train_first))
+        start_epoch = restored_epoch + 1
+    for epoch in range(start_epoch, epochs + 1):
+        epoch_started = _start_epoch_timer(device)
         model.train()
         selected = pair_slices[(epoch - 1) % len(pair_slices)]
         total_loss, total_count = 0.0, 0
@@ -373,7 +582,24 @@ def fit_contrastive_epochs(
                 "train_loss": total_loss / total_count,
                 "validation_loss": np.nan,
                 "pairs_seen": total_count,
+                "epoch_seconds": _elapsed_epoch_seconds(epoch_started, device),
             }
+        )
+        phase_complete = epoch >= epochs
+        state = _checkpoint_state(
+            model,
+            optimizer,
+            epoch=epoch,
+            history=history,
+            numpy_rng=None,
+            completed=phase_complete,
+        )
+        _write_phase_checkpoint(
+            checkpoint_callback,
+            state,
+            epoch=epoch,
+            interval=checkpoint_interval,
+            completed=phase_complete,
         )
     return model, pd.DataFrame(history), int(len(train_first))
 
