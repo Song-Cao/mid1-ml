@@ -136,7 +136,7 @@ def run_arm10_fold1_l40s(git_commit: str) -> dict[str, object]:
 
 @app.function(
     image=image,
-    gpu="A100-80GB",
+    gpu="L40S",
     cpu=2,
     memory=10240,
     timeout=86400,
@@ -186,7 +186,7 @@ def run_gpu_arms(
 
 @app.function(
     image=image,
-    gpu="A100-80GB",
+    gpu="L40S",
     cpu=2,
     memory=10240,
     timeout=86400,
@@ -234,7 +234,7 @@ def run_pair_sweep(git_commit: str) -> dict[str, object]:
 
 @app.function(
     image=image,
-    gpu="A100-80GB",
+    gpu="L40S",
     cpu=2,
     memory=10240,
     timeout=86400,
@@ -271,7 +271,7 @@ def run_pooled_ablation(git_commit: str) -> dict[str, object]:
 
 @app.function(
     image=image,
-    gpu="A100-80GB",
+    gpu="L40S",
     cpu=2,
     memory=10240,
     timeout=86400,
