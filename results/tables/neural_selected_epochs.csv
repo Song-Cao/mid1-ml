@@ -14,3 +14,13 @@ arm7_esm2_mean_contrastive,r3,1,62,interior
 arm7_esm2_mean_contrastive,r3,2,65,interior
 arm7_esm2_mean_contrastive,r3,3,51,interior
 arm7_esm2_mean_contrastive,r3,4,50,interior
+arm8_esm2_residue_cnn,r3,0,45,interior
+arm8_esm2_residue_cnn,r3,1,31,floor
+arm8_esm2_residue_cnn,r3,2,41,floor
+arm8_esm2_residue_cnn,r3,3,37,floor
+arm8_esm2_residue_cnn,r3,4,46,interior
+arm9_esm2_delta_cnn,r3,0,15,floor
+arm9_esm2_delta_cnn,r3,1,16,floor
+arm9_esm2_delta_cnn,r3,2,9,floor
+arm9_esm2_delta_cnn,r3,3,17,floor
+arm9_esm2_delta_cnn,r3,4,18,floor
