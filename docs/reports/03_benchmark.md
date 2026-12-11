@@ -292,5 +292,5 @@ per-epoch rows covering selection and full-fold refit for every primary neural a
 `results/tables/neural_selected_epochs.csv` records every epoch and stop reason, and the five
 per-arm convergence plots are under `results/figures/neural_training/`.
 
-The complete test suite passes: 106 tests. The only warnings are numerical warnings from
+The integrated benchmark and suggestion-analysis suite passes: 110 tests. The only warnings are numerical warnings from
 synthetic constant-input Spearman tests and RidgeCV's generalized-CV reciprocal calculation.
