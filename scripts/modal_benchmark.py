@@ -213,13 +213,17 @@ def run_pair_sweep(git_commit: str) -> dict[str, object]:
         CONTAINER / "configs" / "benchmark.yaml",
         FEATURES / "features",
         OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
-        OUTPUTS / "pair_distance_sweep",
+        OUTPUTS / "pair_distance_sweep_fold1",
+        persist=benchmark_volume.commit,
+        cache_root=OUTPUTS / "cache",
     )
     ct_output = train_ct_without_fitness(
         CONTAINER / "configs" / "benchmark.yaml",
         FEATURES / "features",
         OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
-        OUTPUTS / "ct_without_fitness",
+        OUTPUTS / "ct_without_fitness_fold1",
+        persist=benchmark_volume.commit,
+        cache_root=OUTPUTS / "cache",
     )
     benchmark_volume.commit()
     files = [
@@ -318,6 +322,45 @@ def run_esmc_cnn(git_commit: str) -> dict[str, object]:
     }
 
 
+@app.function(
+    image=image,
+    gpu="L40S",
+    cpu=2,
+    memory=10240,
+    timeout=86400,
+    retries=10,
+    volumes={str(FEATURES): feature_volume, str(OUTPUTS): benchmark_volume},
+)
+def run_esmc_mean_mlp(git_commit: str) -> dict[str, object]:
+    """Train the ESM-C pooled-mean MLP on the corrected five-fold schedule."""
+    import os
+    import sys
+    import time
+
+    os.environ["MID1_GIT_COMMIT"] = git_commit
+    sys.path.insert(0, str(CONTAINER / "src"))
+    os.chdir(CONTAINER)
+    started = time.perf_counter()
+    from mid1.esmc_benchmark import train_esmc_mean_mlp
+
+    output = train_esmc_mean_mlp(
+        CONTAINER / "configs" / "benchmark.yaml",
+        FEATURES / "features",
+        OUTPUTS / "benchmark_gpu_arms" / "selected_hyperparameters.json",
+        OUTPUTS / "esmc_mean_mlp",
+        persist=benchmark_volume.commit,
+        cache_root=OUTPUTS / "cache",
+    )
+    benchmark_volume.commit()
+    files = [path for path in output.rglob("*") if path.is_file()]
+    return {
+        "git_commit": git_commit,
+        "files": len(files),
+        "bytes": sum(path.stat().st_size for path in files),
+        "wall_clock_seconds": time.perf_counter() - started,
+    }
+
+
 @app.local_entrypoint()
 def main(mode: str = "stage2", force: bool = False) -> None:
     """Launch the requested persistent benchmark worker."""
@@ -402,13 +445,15 @@ def main(mode: str = "stage2", force: bool = False) -> None:
         )
     elif mode == "esmc":
         result = run_esmc_cnn.remote(GIT_COMMIT)
+    elif mode == "esmc_mean_mlp":
+        result = run_esmc_mean_mlp.remote(GIT_COMMIT)
     elif mode == "l40s_production_fold":
         result = run_arm10_fold1_l40s.remote(GIT_COMMIT)
     else:
         raise ValueError(
             "mode must be gpu, stage2, stage2_fold5, stage3, arm5_folds123, "
             "arm5_folds45, arm8, arm9, pair_sweep, pooled, pooled_arm7, "
-            "pooled_arm10_folds123, pooled_arm10_folds45, esmc, or "
+            "pooled_arm10_folds123, pooled_arm10_folds45, esmc, esmc_mean_mlp, or "
             "l40s_production_fold"
         )
     print(json.dumps(result, indent=2, sort_keys=True))
