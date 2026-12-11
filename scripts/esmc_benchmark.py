@@ -120,6 +120,14 @@ def main() -> None:
     parser.add_argument(
         "--rf-output-root", default="results/runs/esmc_mean_random_forest"
     )
+    parser.add_argument(
+        "--esm2-cpu-predictions",
+        default="results/runs/20261209T214407Z_benchmark_cpu_arms/predictions.csv",
+    )
+    parser.add_argument(
+        "--esm2-gpu-predictions",
+        default="results/runs/benchmark_gpu_arms_modal/predictions.csv",
+    )
     arguments = parser.parse_args()
     if arguments.mode == "cpu":
         print(train_esmc_mean_ridge(
@@ -132,8 +140,8 @@ def main() -> None:
         )
     else:
         table = summarize_esmc(
-            "results/runs/benchmark_cpu_arms_modal/predictions.csv",
-            "results/runs/benchmark_gpu_arms_modal/predictions.csv",
+            arguments.esm2_cpu_predictions,
+            arguments.esm2_gpu_predictions,
             "results/runs/esmc_mean_ridge/predictions.csv",
             "results/runs/esmc_mean_random_forest/predictions.csv",
             "results/runs/esmc_mean_mlp_modal/predictions.csv",
