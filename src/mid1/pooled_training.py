@@ -57,9 +57,7 @@ def train_pooled_contrastive_arms(
     config = load_config(config_path)
     seed = int(config["seed"])
     seed_everything(seed)
-    if not torch.cuda.is_available():
-        raise RuntimeError("pooled contrastive ablation requires CUDA")
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     records = load_feature_records(PATHS.processed).reset_index(drop=True)
     membership = pd.read_csv(PATHS.results / "tables" / "benchmark_split_membership.csv")
     if not membership["seq"].equals(records["seq"]):
@@ -174,6 +172,10 @@ def train_pooled_contrastive_arms(
                     }
                 )
                 continue
+            if device.type != "cuda":
+                raise RuntimeError(
+                    f"cache miss for {identity.key}: pooled contrastive fitting requires CUDA"
+                )
             test = np.flatnonzero(
                 records["round_id"].eq("r3").to_numpy()
                 & membership["fold"].eq(fold).to_numpy()
@@ -373,7 +375,11 @@ def train_pooled_contrastive_arms(
         build_run_manifest(
             config=config,
             seed=seed,
-            device=str(torch.cuda.get_device_name()),
+            device=(
+                str(torch.cuda.get_device_name())
+                if device.type == "cuda"
+                else "cpu_cache_aggregation"
+            ),
             wall_clock_seconds=time.perf_counter() - started,
         ),
     )
