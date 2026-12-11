@@ -135,11 +135,18 @@ def assemble(
     comparisons.append(subset)
     pair_sweep = pd.read_csv(pair_sweep_predictions_path)
     pair_sweep = pair_sweep.loc[pair_sweep["anchor_scheme"].eq("parent")]
+    arm7_fold1 = primary_gpu.loc[
+        primary_gpu["arm"].eq("arm7_esm2_mean_contrastive")
+        & primary_gpu["fold"].isin([-1, 0])
+    ]
+    additive_fold1 = cpu.loc[
+        cpu["arm"].eq("baseline_additive_null") & cpu["fold"].isin([-1, 0])
+    ]
     pair_distance_predictions = pd.concat(
         [
-            primary_gpu.loc[primary_gpu["arm"].eq("arm7_esm2_mean_contrastive")],
+            arm7_fold1,
             pair_sweep,
-            cpu.loc[cpu["arm"].eq("baseline_additive_null")],
+            additive_fold1,
         ],
         ignore_index=True,
     )
@@ -163,6 +170,7 @@ def assemble(
             }
         ),
     )
+    pair_distance.insert(2, "analysis_scope", "fold_1_only_sensitivity")
     pair_distance.to_csv(
         PATHS.results / "tables" / "pair_distance_ablation.csv", index=False
     )
@@ -171,11 +179,15 @@ def assemble(
 
     ct_ablation = pd.read_csv(ct_ablation_predictions_path)
     ct_ablation = ct_ablation.loc[ct_ablation["anchor_scheme"].eq("parent")]
+    arm10_fold1 = primary_gpu.loc[
+        primary_gpu["arm"].eq("arm10_esm2_residue_ct")
+        & primary_gpu["fold"].isin([-1, 0])
+    ]
     ct_predictions = pd.concat(
         [
-            primary_gpu.loc[primary_gpu["arm"].eq("arm10_esm2_residue_ct")],
+            arm10_fold1,
             ct_ablation,
-            cpu.loc[cpu["arm"].eq("baseline_additive_null")],
+            additive_fold1,
         ],
         ignore_index=True,
     )
@@ -186,6 +198,7 @@ def assemble(
         seed=int(config["seed"]),
         top_k=tuple(config["top_k"]),
     )
+    ct_summary.insert(1, "analysis_scope", "fold_1_only_sensitivity")
     ct_summary.to_csv(PATHS.results / "tables" / "ct_fitness1_ablation.csv", index=False)
     ct_summary.insert(0, "comparison", "CT_fitness_1")
     comparisons.append(ct_summary)
