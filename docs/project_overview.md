@@ -123,13 +123,31 @@ length filter:
 | With count in sort 2 | 748 | 3382 | 4697 |
 | With count in sort 3 | 531 | 1170 | 3457 |
 | Full construct length | 460 | 799 | 3255 |
-| Passing noise filter | 424 | 746 | 3094 |
-| Train / test variants | 318 / 106 | 558 / 188 | 2319 / 775 |
+| Would pass legacy noise filter (not applied) | 424 | 746 | 3094 |
+| Inherited train / test variants (no longer apply) | 318 / 106 | 558 / 188 | 2319 / 775 |
 
 The effective sample size for generalisation is the **variant** count in the final rows,
-not the pair count. Pair construction expands 3094 round-3 variants into roughly 5.2 million
-pairs, but those pairs carry only 3094 independent measurements. Uncertainty must therefore
-be estimated by bootstrapping over variants, never over pairs.
+not the pair count. The current round-3 model population contains 3255 estimable variants;
+expanding these into millions of pairs does not create additional independent measurements.
+Uncertainty must therefore be estimated by bootstrapping over variants, never over pairs.
+
+## 4a. Provenance of prior results
+
+The 2025-07-31 group meeting deck mixes work by several people. **A slide carrying a
+photograph of a person attributes that slide's results to that person**, who may have used
+different methods, different filtering or a different schema version.
+
+Photographs appear on slides **2, 3, 10, 11 and 21**. Slides 10 and 11 are the "Downstream
+analysis & rational engineering" pair, which is the source of the motif and combinability
+claims later summarised as text on slide 33.
+
+The rule for this repository: **where a result of ours disagrees with a photo-attributed
+slide, ours stands.** This is not a conflict to reconcile and not evidence that either is
+wrong — the methods differ. Record the discrepancy, cite our own table, and move on. Do not
+tune an analysis to reproduce a photo-attributed figure, and do not cite one as validation.
+
+Slides without a photograph are this project's own prior work and may be reused directly,
+subject to the regeneration list in section 7.
 
 ## 5. Cross-round comparability
 
@@ -147,11 +165,25 @@ No single monotone transform reconciles these. The round-specific sort threshold
 round's fitness a different censored functional of activity, so cross-round alignment is an
 open question in its own right, not a preprocessing step. Treat it as such.
 
-Cross-**sort** consistency, by contrast, is encouraging. Within a round, fitness estimates
-from the three stringency sorts correlate well, which is what justifies treating their mean
-as a usable target and their dispersion as a noise estimate. The existing correlation plots
-support this and are reusable. State the two findings together: the multi-sort fitness is
-internally coherent within a round, and incomparable between rounds.
+Cross-**sort** consistency, by contrast, is usable but weaker than first assumed, and the
+pattern matters. Measured Spearman correlations between sorts (step 01c):
+
+| | sorts 1–2 | sorts 2–3 | sorts 1–3 |
+|---|---|---|---|
+| r1 | 0.786 | 0.826 | 0.663 |
+| r2 | 0.841 | 0.773 | 0.670 |
+| r3 | 0.633 | 0.703 | 0.506 |
+
+Adjacent sorts agree well, the extremes agree moderately, and r3 — the largest round, and the
+one the models are trained on — is weakest throughout. This is the signature of a **stringency
+gradient rather than replicate measurements**. The mean over sorts remains a reasonable
+summary, but the three values are not exchangeable, and `fitness_std` therefore measures both
+measurement noise and genuine stringency-dependent behaviour. A variant that performs well at
+low stringency and poorly at high stringency carries a large dispersion for biological
+reasons, and the noise filter removes it. See `docs/reports/01c_statistics_review.md`.
+
+State the two findings together: multi-sort fitness is internally coherent within a round
+along a stringency gradient, and incomparable between rounds.
 
 What is already reference-invariant: the **pairwise** label `m₂ − m₁` formed within a round
 cancels the parent term exactly. Cross-round comparability therefore affects the absolute
@@ -181,7 +213,8 @@ mid1-ml/
     filters.py              the filter cascade and its instrumentation
     variant_stats.py        mutability, combinability, epistasis, coverage, additivity
     features/
-      descriptors.py        AAindex PCA, Rosetta energies
+      artifacts.py          keyed arrays, sequence indexes, provenance sidecars
+      descriptors.py        one-hot and frozen AAindex descriptors
       language_model.py     ESM-2 embeddings and pseudo-log-likelihood
     datasets.py             splits, single and paired dataset assembly
     models/                 one architecture per file
@@ -233,11 +266,12 @@ specific step plan.
 
 **Correctness**
 
-- Rosetta feature rows are aligned to the variant table **positionally**, with a round filter
-  whose sort key is hardcoded to `^r1_(\d+)$`. For r2 and r3 the extraction yields all-NaN
-  and the fallback is a lexicographic sort of the index strings, so rows do not correspond to
-  the variant order. The feature is unused in the headline results (`use_rosetta=False`) but
-  the path is live.
+- The fitness estimator and the legacy `fitness_std` noise gate fail in the same direction
+  against strongly enriched variants for the same structural reason. Strong enrichment can
+  produce both an undefined low-stringency denominator and a steep across-sort response;
+  the former makes aggregate fitness inestimable and the latter raises `fitness_std`. The
+  noise gate is therefore implemented for auditability but disabled in configuration.
+
 - The suggestion enumerations differ between models. `mid13sc_point_mut_results_ct.csv` has
   1806 rows over 95 positions, which is correct. `mid13sc_point_mut_results_rr.csv` has 1882
   rows over 96 positions **including a position 0**, i.e. it enumerated into the `MAGS` tag.
@@ -282,6 +316,5 @@ Recorded so they are not lost between steps. Each becomes part of a later plan.
 | Fix the duplicated test pairs in the paired inference set | dataset step |
 | Introduce a validation split so model selection stops using the test set | training step |
 | Batch pseudo-log-likelihood generation, definition unchanged | feature step |
-| Fix Rosetta row alignment by joining on sequence rather than position | feature step |
 | Specify the CROSSFIT baseline method list | benchmark step |
 | Connect the 48-variant wet-lab validation to the suggestion rankings | validation step |

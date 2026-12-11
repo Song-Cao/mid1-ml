@@ -1,0 +1,4 @@
+oracle,status,scope,reason_or_provenance
+ThermoMPNN,completed,94 modeled single-mutant positions,"Official Kuhlman-Lab checkpoint; repository 370f76ec62bd929f7425e311d8df04a0d094990f; parent-adjusted on fixed 5OD1 backbone; position 95 and multi-mutants are NaN"
+FoldX,skipped,none,"No licensed binary was present; none was obtained"
+SoluProt,skipped,none,"No PyPI package; official standalone requires external TMHMM and USEARCH, and its authors state it is not intended to predict point-mutation effects"

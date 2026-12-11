@@ -1,0 +1,7 @@
+stage,device,wall_clock_seconds,gpu_hours,all_in_rate_usd_per_second,cost_usd,scope
+esmc_mean_mlp_training,L40S,378.383400,0.105106,0.0005904,0.223398,five_folds
+esmc_mean_mlp_container_overhead,L40S,5.963400,0.001656,0.0005904,0.003521,startup_and_transfer
+pair_distance_sweep_training,L40S,1100.036315,0.305566,0.0005904,0.649461,three_thresholds_fold_1_only
+fitness_1_ablation_training,L40S,1618.500495,0.449583,0.0005904,0.955563,fold_1_only
+final_sensitivity_container_overhead,L40S,5.779229,0.001605,0.0005904,0.003412,startup_and_transfer
+total,L40S,3108.662839,0.863517,0.0005904,1.835355,final_cut_stage

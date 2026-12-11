@@ -1,0 +1,7 @@
+arm,training_rounds,target_round,winner,n_candidates,n_candidates_scored,winner_prediction,winner_percentile,status
+arm1_onehot_ridge,r1,r2,MID1sc12,800,800,0.2637314981624838,18.625,ranked over every target-round candidate
+arm4_esm2_mean_ridge,r1,r2,MID1sc12,800,800,1.830960617356973,35.5,ranked over every target-round candidate
+baseline_additive_null,r1,r2,MID1sc12,799,546,6.76633004232304,100.0,ranked among candidates with complete constituent-single coverage
+arm1_onehot_ridge,r1+r2,r3,MID1sc13,3255,3255,8.913382611513283,99.56989247311829,ranked over every target-round candidate
+arm4_esm2_mean_ridge,r1+r2,r3,MID1sc13,3255,3255,6.480602610005818,98.95545314900154,ranked over every target-round candidate
+baseline_additive_null,r1+r2,r3,MID1sc13,3255,0,,,not estimable; missing constituent singles: Q44L

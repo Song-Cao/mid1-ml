@@ -1,0 +1,4 @@
+round_left,round_right,n_shared,pearson,spearman,deming_intercept,deming_slope,deming_slope_ci_low,deming_slope_ci_high,ci_width,scale_relationship_assessment,status,error_variance_ratio,analysis_convention
+r1,r2,48,0.0497927598773,0.0457012592271,-2.19218714722,0.0544862736972,0.0158030287533,92.4043664633,92.3885634346,uninformative_insufficient_power,ok,1,pre-noise full-length; fitness_estimable=True
+r2,r3,37,0.221884649663,0.367709815078,-3.51502618207,0.912298467799,0.0924205143885,15.7755852535,15.6831647391,uninformative_insufficient_power,ok,1,pre-noise full-length; fitness_estimable=True
+r1,r3,1,,,,,,,,not_estimable,insufficient_shared_variants,1,pre-noise full-length; fitness_estimable=True

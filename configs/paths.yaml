@@ -15,3 +15,12 @@ environments:
     features: "data/features"
     results: "results"
 
+suggestion_inputs:
+  ridge_singles: "~/Downloads/mid13sc_point_mut_results.csv"
+  ridge_multis: "~/Downloads/mid13sc_doublet_triplet_results.csv"
+  contrastive_singles: "~/Downloads/mid13sc_point_mut_results_ct.csv"
+  contrastive_multis: "~/Downloads/mid13sc_doublet_triplet_results_ct.csv"
+  suggested_singles: "~/Desktop/Research/Point_mutations.xlsx"
+  suggested_multis: "~/Desktop/Research/Doublets_triplets.xlsx"
+  tested_variants: "~/Downloads/Mid1/mid1_song_mutants.xlsx"
+  preliminary_rates: "~/Downloads/Mid1/01_experiments/20261021-first-24-mid1sc13-variants/linear_rates_per_replicate.xlsx"

@@ -61,7 +61,29 @@ model training. Everything else runs on CPU.
   interactive work, and do not leave an idle container running.
 - Batch work so the GPU is saturated. A loop issuing one forward pass per item is a defect.
 
-## 5. Persist everything, not just headline metrics
+## 5. Compute discipline
+
+- Choose an accelerator by measured cost per completed unit of work, including GPU, CPU, and
+  memory charges, subject to the step's wall-clock ceiling. Do not choose by hourly GPU rate.
+  When completed-unit costs are within 20%, choose the faster card because calendar time is the
+  binding constraint. Record the measurements and arithmetic in the commit message.
+- An A100 or larger accelerator requires a written justification in the commit message naming
+  the measured constraint: required model VRAM, a scientifically fixed batch size, or measured
+  cost-per-unit and wall-clock results. Do not choose an accelerator by reputation or guesswork.
+- Keep T4 or L4 as the default candidates for light single-pass inference over a few thousand
+  sequences. Training workloads must be timed as complete scientific work units because their
+  throughput can scale materially with GPU capability.
+- For embedding and inference jobs, reduce an implementation-only batch size before moving to a
+  larger GPU. Scientific training batch sizes specified by a step plan do not change for speed.
+- Measure peak host memory and CPU demand, then request the capacity the job uses. CPU and memory
+  are billed alongside the GPU; round-number over-allocation is not an acceptable default.
+- Run evaluation, bootstrapping, deterministic baselines, stability analyses, and table and figure
+  generation locally. Modal is for work that genuinely requires its GPU.
+- At most two GPU containers may run concurrently. Use both only for genuinely independent queued
+  GPU work, never leave either idle between stages, and do not confuse concurrency with a lower
+  cost: under per-second billing it changes wall-clock, not total accelerator-seconds.
+
+## 6. Persist everything, not just headline metrics
 
 For every training or evaluation run, save: per-epoch train and validation loss and metrics
 as a table (not only a rendered plot), raw predictions paired with their targets and
@@ -71,13 +93,13 @@ used. Write these under a run directory named by timestamp and run label.
 Anything that could appear in a figure or a supplementary table later must be recoverable
 without re-running the job.
 
-## 6. Step reports
+## 7. Step reports
 
 Each step ends with `docs/reports/NN_<name>.md` containing: what was implemented, every
 decision taken under section 1, any deviation from the plan and why, the acceptance checks
 from the plan with their actual results, and anything surprising in the data.
 
-## 7. Git
+## 8. Git
 
 One branch per step, named `step/NN-<short-name>`. Commit in logical units with messages
 that state the change, not the file list. Push for review at the end of the step; do not
